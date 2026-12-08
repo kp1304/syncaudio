@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SyncAudio · Diagnostics</title>
+<style>
+  :root { --bg: #f5f6f8; --card: #ffffff; --text: #16181d; --muted: #646b78; --line: #e2e5ea;
+          --accent: #3b6ef5; --ok: #1f9d55; --warn: #b8730a; --bad: #d23c3c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111317; --card: #1a1d23; --text: #eceef2; --muted: #9aa1ad; --line: #2b2f38;
+            --accent: #6d93ff; --ok: #3cc47a; --warn: #e3a23b; --bad: #ff6b6b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1600px; margin: 0 auto; padding: 20px clamp(16px, 3vw, 40px) 48px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 24px 0 10px; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0; }
+  .small { font-size: 13px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .tag.warn { color: var(--warn); border-color: currentColor; }
+  button, select { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  .devs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+  .devs .card b { display: block; margin-bottom: 6px; }
+  .devs .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  #ev { font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); white-space: pre-wrap; max-height: 70vh; overflow: auto; margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Diagnostics</h1>
+    <p class="sub" style="flex:1">What every device measured that can make the sound stutter.</p>
+    <a href="/">← Back to SyncAudio</a>
+  </header>
+  <p class="sub" id="denied" hidden style="margin-top:20px">Diagnostics are only available on the host.</p>
+  <div id="body" hidden>
+    <div class="card" style="margin-top:16px">
+      <div class="row">
+        <button type="button" id="mark" title="Marks this moment in the log (for stutter on the host's own speakers)">I heard a stutter</button>
+        <button type="button" id="dl">Download report</button>
+        <button type="button" id="clear">Clear</button>
+        <span class="sub small" id="since"></span>
+      </div>
+    </div>
+    <h2>Per device</h2>
+    <div class="devs" id="sum"></div>
+    <h2>Events <span style="text-transform:none;letter-spacing:0">— newest first</span></h2>
+    <div class="card">
+      <div class="row">
+        <select id="fFrom"><option value="">All devices</option></select>
+        <select id="fType"><option value="">All kinds</option></select>
+        <span class="sub small" id="evCount"></span>
+      </div>
+      <pre id="ev"></pre>
+    </div>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const NAMES = {
+  dropout: "dropouts", skip: "skips", audio_glitch: "audio glitches", callback_late: "late audio callbacks",
+  packet_gap: "Wi-Fi stalls", packet_late: "late packets", long_task: "busy page", delay_change: "delay changes",
+  refill: "refills", resync: "resyncs", mix_late: "mixer late", mix_restart: "mixer restarts",
+  hub_dropped_audio: "audio dropped by hub", slow_send: "slow sends", heard_stutter: "stutters heard",
+  page_hidden: "page hidden", page_visible: "page shown", audio_state: "audio state changes",
+};
+let data = null;
+const who = from => { const d = data.devices[from]; return d && d.name ? `${d.name} (Wi-Fi)` : from === "hub" ? "Hub" : from; };
+const ago = ms => { const s = Math.max(0, Math.round((data.hub_now - ms) / 1000)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${(s / 3600).toFixed(1)} h ago`; };
+
+function fillSelect(sel, values, label) {
+  const cur = sel.value, have = [...sel.options].map(o => o.value);
+  if (values.length + 1 === have.length && values.every(v => have.includes(v))) return;
+  sel.innerHTML = `<option value="">${label}</option>` + values.map(v => `<option value="${esc(v)}">${esc(v === "" ? v : sel === $("#fFrom") ? who(v) : NAMES[v] || v)}</option>`).join("");
+  sel.value = values.includes(cur) ? cur : "";
+}
+function render() {
+  $("#since").textContent = `collecting since ${ago(data.since)}`;
+  const entries = Object.entries(data.counts);
+  $("#sum").innerHTML = entries.length ? entries.map(([from, c]) => {
+    const dev = data.devices[from];
+    const info = dev && dev.info ? Object.entries(dev.info).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ") : "";
+    return `<div class="card"><b>${esc(who(from))}</b>` + (info ? `<p class="sub small" style="margin:0 0 6px">${esc(info)}</p>` : "") +
+      `<div class="tags">` + Object.entries(c).map(([k, n]) => `<span class="tag ${k === "heard_stutter" ? "warn" : ""}">${esc(NAMES[k] || k)} ${n}</span>`).join("") + `</div></div>`;
+  }).join("") : `<p class="sub">Nothing recorded yet. Play on a device; anything that could cause a stutter shows up here.</p>`;
+  fillSelect($("#fFrom"), [...new Set(data.events.map(e => e.from))].sort(), "All devices");
+  fillSelect($("#fType"), [...new Set(data.events.map(e => e.type))].sort(), "All kinds");
+  const f = $("#fFrom").value, t = $("#fType").value;
+  const ev = data.events.filter(e => (!f || e.from === f) && (!t || e.type === t)).reverse();
+  $("#evCount").textContent = `${ev.length} event${ev.length === 1 ? "" : "s"}`;
+  $("#ev").textContent = ev.map(e => {
+    const { t, from, type, ...rest } = e;
+    const extra = Object.entries(rest).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join(", ");
+    return `${ago(t).padStart(11)}  ${who(from)} · ${NAMES[type] || type}${extra ? " (" + extra + ")" : ""}`;
+  }).join(String.fromCharCode(10));
+}
+async function load() {
+  const r = await fetch("/api/diag");
+  if (r.status === 403) { $("#denied").hidden = false; $("#body").hidden = true; return false; }
+  if (!r.ok) return true;
+  data = await r.json();
+  $("#body").hidden = false;
+  render();
+  return true;
+}
+async function poll() {
+  let again = true;
+  try { if (!document.hidden) again = await load(); } catch {}
+  if (again) setTimeout(poll, 3000);
+}
+$("#fFrom").onchange = $("#fType").onchange = () => data && render();
+$("#mark").onclick = async () => {
+  await fetch("/api/diag/mark", { method: "POST" });
+  const b = $("#mark"); b.textContent = "Marked ✓"; setTimeout(() => { b.textContent = "I heard a stutter"; }, 1500);
+  load();
+};
+$("#clear").onclick = async () => {
+  if (!confirm("Clear the diagnostics log?")) return;
+  await fetch("/api/diag/clear", { method: "POST" });
+  load();
+};
+$("#dl").onclick = async () => {
+  const d = await (await fetch("/api/diag")).json();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" }));
+  a.download = `syncaudio-diagnostics-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+poll();
+</script>
+</body>
+</html>

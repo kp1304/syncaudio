@@ -1,0 +1,1113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SyncAudio</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #16181d; --muted: #646b78;
+    --line: #e2e5ea; --accent: #3b6ef5; --ok: #1f9d55; --warn: #b8730a; --bad: #d23c3c;
+    --warn-bg: #fff6e5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111317; --card: #1a1d23; --text: #eceef2; --muted: #9aa1ad;
+            --line: #2b2f38; --accent: #6d93ff; --ok: #3cc47a; --warn: #e3a23b; --bad: #ff6b6b;
+            --warn-bg: #2a2214; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1600px; margin: 0 auto; padding: 20px clamp(16px, 3vw, 40px) 48px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 24px 0 10px; }
+  .sub { color: var(--muted); margin: 0; }
+  .small { font-size: 13px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header .sub { flex: 1 1 260px; }
+
+  .top { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+  .card h3 { margin: 0 0 10px; font-size: 15px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .name { font-weight: 600; flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .tag.ok { color: var(--ok); border-color: currentColor; }
+  .tag.warn { color: var(--warn); border-color: currentColor; }
+  .tag.bad { color: var(--bad); border-color: currentColor; }
+
+  .boost { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px;
+           padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); }
+  .boost.on { border-color: var(--warn); background: var(--warn-bg); }
+  .boost .txt { flex: 1 1 260px; }
+  .boost.on .txt b { color: var(--warn); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 4px 12px; }
+  .seg button[aria-pressed=true] { background: var(--accent); color: #fff; }
+  .boost2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-basis: 100%;
+            padding-top: 8px; border-top: 1px solid var(--line); }
+  .boost2[hidden] { display: none; }
+  .tag.clip { color: var(--bad); border-color: currentColor; font-weight: 600; }
+  /* Networks: one card each. Off = dark; on = glow green (reachable),
+     red (can't be reached) or yellow (anything else worth a look). */
+  .nets { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  .ncard { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer;
+           display: flex; flex-direction: column; gap: 6px; min-width: 0; user-select: none;
+           transition: box-shadow .25s, opacity .25s, filter .25s, border-color .25s; }
+  .ncard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .ncard .top2 { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+  .ncard .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ncard a { color: var(--text); font-family: ui-monospace, Consolas, monospace; font-size: 13px; word-break: break-all; }
+  .ncard.away { opacity: .6; }
+  .ncard .deny { font-size: 12px; padding: 2px 10px; margin-top: 6px; }
+  .ncard.off { opacity: .45; filter: grayscale(1); background: var(--bg); }
+  .ncard.off:hover { opacity: .7; }
+  .ncard.ok   { border-color: var(--ok);   box-shadow: 0 0 0 1px var(--ok),   0 0 16px 2px color-mix(in srgb, var(--ok) 45%, transparent); }
+  .ncard.bad  { border-color: var(--bad);  box-shadow: 0 0 0 1px var(--bad),  0 0 16px 2px color-mix(in srgb, var(--bad) 45%, transparent); }
+  .ncard.warn { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn), 0 0 16px 2px color-mix(in srgb, var(--warn) 45%, transparent); }
+  .ncard.busy { opacity: .7; pointer-events: none; }
+  .inuse { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 10px; }
+  .tag.lim { color: var(--warn); border-color: currentColor; }
+
+  /* slider + typed value */
+  .ctl { display: grid; grid-template-columns: 64px 1fr auto; gap: 8px 10px; align-items: center; margin-top: 10px; }
+  .ctl > label { color: var(--muted); font-size: 13px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
+  .num { display: flex; align-items: center; gap: 4px; }
+  .num input { width: 64px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px;
+               background: var(--bg); color: var(--text); font: inherit; font-size: 13px; text-align: right;
+               font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
+  .num input::-webkit-inner-spin-button, .num input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .num input.dirty { border-color: var(--accent); }
+  .num .unit { color: var(--muted); font-size: 12px; width: 22px; }
+  .num button { visibility: hidden; }
+  .num input.dirty ~ button { visibility: visible; }
+  .hint { grid-column: 2 / -1; color: var(--warn); font-size: 12px; margin-top: -4px; }
+
+  button { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 8px;
+           padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { background: var(--warn); border-color: var(--warn); color: #fff; }
+  button.mute[aria-pressed=true] { color: var(--bad); border-color: currentColor; }
+
+  select { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; }
+  .meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 12px; }
+  .meter > div { height: 100%; width: 100%; background: var(--ok); transform-origin: left center;
+                 transform: scaleX(0); will-change: transform; }
+  .stats { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .err { color: var(--bad); font-size: 13px; margin-top: 8px; }
+  .off .ctl, .off .stats { opacity: .55; }
+  #sources .off .ctl, #sources .off .more { display: none; }
+  #sources .card { padding: 10px 16px; }
+  /* Sources in use get full width; unused ones shrink to small dark cards
+     underneath (click one to switch it on). */
+  #sources { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  #sources .card:not(.off) { grid-column: 1 / -1; }
+  #sources .card.off { opacity: .5; filter: grayscale(1); background: var(--bg); cursor: pointer; transition: opacity .2s; }
+  #sources .card.off:hover { opacity: .8; }
+  #sources .card.off .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Outputs that are off shrink the same way. */
+  #outputs { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  #outputs > .card:not(.off) { grid-column: 1 / -1; }
+  #outputs > .card.off { padding: 10px 16px; opacity: .5; filter: grayscale(1); background: var(--bg); cursor: pointer; transition: opacity .2s; }
+  #outputs > .card.off:hover { opacity: .8; }
+  #outputs > .card.off > :not(.row:first-child) { display: none; }
+  #outputs > .card.off .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .badge { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
+           background: var(--accent); color: #fff; letter-spacing: .05em; margin-right: 4px; }
+  .extras { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .extras .head { font-size: 12px; color: var(--muted); }
+  .extra { margin-top: 8px; }
+  .extra .src { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .kind { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+
+  .switch { position: relative; width: 44px; height: 26px; flex: none; display: inline-block; }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch span { position: absolute; inset: 0; background: var(--line); border-radius: 99px; cursor: pointer; transition: .15s; }
+  .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: .15s; }
+  .switch input:checked + span { background: var(--accent); }
+  .boost .switch input:checked + span { background: var(--warn); }
+  .switch input:checked + span::after { transform: translateX(18px); }
+  .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Remote control: without control rights, settings are shown but locked. */
+  body.readonly .ctrl { pointer-events: none; opacity: .55; }
+  body.readonly .ctrl .switch span, body.readonly .ctrl button { cursor: not-allowed; }
+  .ctlbar { margin-top: 12px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card);
+            display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .ctlbar[hidden] { display: none; }
+  .ctlbar.req { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn), 0 0 14px color-mix(in srgb, var(--warn) 35%, transparent); }
+  .np .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .np .who { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .transport { display: flex; gap: 8px; margin-top: 8px; }
+  .player { padding: 10px 0; border-top: 1px solid var(--line); }
+  .player:first-child { border-top: 0; padding-top: 2px; }
+  .player .src { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+  .player .src .tag { text-transform: none; letter-spacing: 0; }
+  .transport button { min-width: 52px; font-size: 18px; padding: 6px 14px; }
+  .modes { display: grid; gap: 6px; }
+  .modes button { display: grid; grid-template-columns: minmax(130px, 170px) 1fr; gap: 12px; align-items: center; text-align: left;
+                  padding: 10px 14px; border-radius: 10px; }
+  .modes button b { font-weight: 600; }
+  .modes button span { color: var(--muted); font-size: 13px; }
+  .modes button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .modes button[aria-pressed=true] b::before { content: "● "; color: var(--accent); }
+  .modes button[aria-pressed=false] b::before { content: "○ "; color: var(--muted); }
+  @media (max-width: 520px) { .modes button { grid-template-columns: 1fr; gap: 2px; } }
+  .apps { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; }
+  .apps button { font-size: 12px; padding: 3px 10px; border-radius: 99px; }
+  .apps button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+  .devrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .devrow:first-child { border-top: 0; }
+  .devrow .nm { flex: 1 1 200px; }
+  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text);
+           max-width: 440px; width: calc(100% - 32px); padding: 20px; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog h3 { margin: 0 0 8px; color: var(--warn); }
+  dialog ul { padding-left: 18px; margin: 8px 0 16px; color: var(--muted); }
+  dialog .row { justify-content: flex-end; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SyncAudio</h1>
+    <p class="sub">Sound from the host, played on several outputs at once. <span id="hostLine"></span></p>
+    <span id="conn" class="tag">connecting…</span>
+  </header>
+
+  <div class="ctlbar" id="ctlBar" hidden></div>
+  <div class="ctlbar req" id="reqBar" hidden></div>
+
+  <div class="boost ctrl" id="boostBar">
+    <label class="switch" title="Allow volume above 100%"><input type="checkbox" id="boostSw"><span></span></label>
+    <div class="txt small" id="boostTxt"></div>
+    <div class="boost2" id="boost2" hidden>
+      <label class="switch" title="Allow volume up to 400%"><input type="checkbox" id="extraSw"><span></span></label>
+      <span class="small">Extra boost <span class="sub">(up to 400%)</span></span>
+      <label class="switch" title="Soft limiter" style="margin-left:12px"><input type="checkbox" id="limSw"><span></span></label>
+      <span class="small">Soft limiter <span class="sub">(smooths loud peaks instead of crackling)</span></span>
+    </div>
+  </div>
+
+  <div class="top" style="margin-top:12px">
+    <div class="card np" id="npCard">
+      <h3 style="margin:0 0 6px">Playing on the host</h3>
+      <div id="players"></div>
+    </div>
+    <div class="card ctrl" id="master">
+      <div class="row"><h3 class="name" style="margin:0">Master volume</h3><button class="mute" aria-pressed="false">Mute all</button></div>
+      <p class="sub small" style="margin-top:4px">Turns every output down together, keeping their balance.</p>
+      <div class="ctl"></div>
+      <div class="row" style="margin-top:12px">
+        <span class="small sub">Conversion quality</span>
+        <div class="seg" id="quality">
+          <button type="button" data-high="true" title="Clearer highs (cymbals, hi-hats); about 1% CPU per source→output pair">High</button>
+          <button type="button" data-high="false" title="Lighter on CPU, for slow machines">Standard</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section id="netSec" hidden>
+  <h2>Networks <span style="text-transform:none;letter-spacing:0">— which connections other devices may use to reach this host (only the host can change this)</span></h2>
+  <div id="nets"></div>
+  </section>
+
+  <h2>This device</h2>
+  <div class="card" id="here">
+    <div class="row">
+      <div><div class="name" id="hereName">…</div><div class="sub small">Play the sound here too, in sync with the other outputs</div></div>
+      <span class="tag" id="hereSt">off</span>
+    </div>
+    <div class="row" style="margin-top:10px;justify-content:flex-start;gap:8px">
+      <button class="primary" id="hereBtn" type="button">Play here</button>
+      <button id="hereMark" type="button" hidden title="Marks this moment in the stutter log, so it can be matched with what was measured">I heard a stutter</button>
+      <button id="herePop" type="button" hidden title="Keep playing in a small floating window while you use other apps">Pop out</button>
+      <span class="sub small" id="hereKeep"></span>
+    </div>
+    <video id="hereVid" muted playsinline hidden style="display:block;width:240px;max-width:100%;aspect-ratio:16/9;margin-top:10px;border-radius:8px;background:#0b1220"></video>
+    <div class="stats" id="hereStats" style="margin-top:8px"></div>
+    <p class="sub small" id="quietNote" hidden style="margin:6px 0 0">Quiet mode: while this device plays, level meters pause and the page refreshes less often, to keep the sound smooth.</p>
+    <p class="err" id="hereWarn" hidden style="margin-bottom:0"></p>
+    <p class="sub small" style="margin:8px 0 0">Keep this page open while listening: the screen stays on by itself. To use other apps meanwhile, press <b>Pop out</b>. On iPhone, also turn the silent switch off.</p>
+  </div>
+
+  <section id="ctlSec" hidden>
+  <h2>Remote control <span style="text-transform:none;letter-spacing:0">— which other devices may change settings and press play/pause (only the host can change this)</span></h2>
+  <div class="card">
+    <div class="row">
+      <div class="modes" id="ctlMode" style="flex:1">
+        <button type="button" data-mode="everyone"><b>All devices</b><span>Any device that opens this page can change settings and press play/pause.</span></button>
+        <button type="button" data-mode="approved"><b>Approved devices</b><span>Only the devices you allow below. Everyone else can still listen.</span></button>
+        <button type="button" data-mode="listen_only"><b>Listen only</b><span>Other devices can play, but can't change anything. Only the host can.</span></button>
+      </div>
+    </div>
+    <div id="ctlDevs" style="margin-top:14px"></div>
+  </div>
+  </section>
+
+  <section id="diagSec" hidden>
+  <h2>Diagnostics</h2>
+  <div class="card row">
+    <span class="sub small" id="diagSum" style="flex:1"></span>
+    <a href="/diag" target="_blank" rel="noopener"><button type="button">Open diagnostics</button></a>
+  </div>
+  </section>
+
+  <h2>Sources <span style="text-transform:none;letter-spacing:0">— turn on as many as you like; they're mixed together</span></h2>
+  <div class="grid ctrl" id="sources"></div>
+
+  <h2>Outputs <span style="text-transform:none;letter-spacing:0" id="netNote"></span></h2>
+  <div class="inuse small" id="inUse"></div>
+  <p class="sub small" id="offsetNote" hidden style="margin:-4px 0 10px"></p>
+  <div class="grid ctrl" id="outputs"></div>
+  <p class="sub small" style="margin-top:12px">A device you capture as a source plays normally and can't also be an output (that would echo).
+    Use <b>Delay</b> to line up outputs: add delay to the ones you hear <i>early</i>.</p>
+</main>
+
+<dialog id="boostDlg">
+  <h3>Allow volume above 100%?</h3>
+  <p class="small" style="margin:0">Boosting past 100% amplifies the signal digitally. This can:</p>
+  <ul class="small">
+    <li>make loud parts crackle or distort (clipping)</li>
+    <li>damage speakers or headphones at high levels</li>
+    <li>harm your hearing</li>
+  </ul>
+  <p class="small" style="margin:0 0 16px">Volumes can then go up to 150%. Turning this off brings anything above 100% back down.</p>
+  <div class="row">
+    <button value="cancel" id="boostCancel">Cancel</button>
+    <button class="danger" id="boostOk">I understand, allow it</button>
+  </div>
+</dialog>
+
+<dialog id="extraDlg">
+  <h3>Allow extra boost up to 400%?</h3>
+  <p class="small" style="margin:0">400% is about 4× louder (+12 dB) than the original. Only quiet sources have room for that:
+    check the <b>headroom</b> shown on each source first.</p>
+  <ul class="small">
+    <li>most music is already loud and will distort well before 400%</li>
+    <li>high levels can damage speakers or headphones quickly</li>
+    <li>sudden loud sounds at this level can harm your hearing</li>
+  </ul>
+  <p class="small" style="margin:0 0 16px">Keep the soft limiter on. Turning extra boost off brings anything above 150% back down.</p>
+  <div class="row">
+    <button id="extraCancel">Cancel</button>
+    <button class="danger" id="extraOk">I understand, allow 400%</button>
+  </div>
+</dialog>
+
+<script src="/vendor/opus-decoder.min.js" charset="UTF-8"></script>
+<script src="/listen.js"></script>
+<script>
+const $ =(s, el = document) => el.querySelector(s);
+let state = null;
+const busy = new Map(); // key -> timer; while set, polling won't overwrite that control
+
+function hold(key, ms = 1500) {
+  clearTimeout(busy.get(key));
+  busy.set(key, setTimeout(() => busy.delete(key), ms));
+}
+
+/* This browser's secret key: lets the host recognise a device it allowed to
+   control (see "Remote control"). Made once, kept in this browser. */
+const deviceKey = (() => {
+  let k = null;
+  try { k = localStorage.getItem("syncaudio.key"); } catch {}
+  if (!k || !/^[A-Za-z0-9_-]{16,64}$/.test(k)) {
+    const b = new Uint8Array(18); crypto.getRandomValues(b);
+    k = [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+    try { localStorage.setItem("syncaudio.key", k); } catch {}
+  }
+  return k;
+})();
+
+async function api(path, body) {
+  const headers = { "X-SyncAudio-Key": deviceKey };
+  if (body) headers["Content-Type"] = "application/json";
+  const r = await fetch(path, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
+  if (r.status === 403 && body && typeof pollControl === "function") pollControl(true);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+/* A slider with a typed-value box. The slider applies live; the box applies only
+   on Enter or the Set button (Escape or leaving the box puts the old value back). */
+function control(box, { label, unit, step, min, onChange, hintFor }) {
+  box.insertAdjacentHTML("beforeend", `
+    <label>${label}</label>
+    <input type="range" min="${min}" step="${step}">
+    <div class="num"><input type="number" min="${min}" step="${step}" inputmode="decimal"><span class="unit">${unit}</span><button type="button">Set</button></div>
+    <div class="hint" hidden></div>`);
+  const nodes = [...box.children].slice(-4);
+  const [range, numWrap, hint] = [nodes[1], nodes[2], nodes[3]];
+  const num = $("input", numWrap), setBtn = $("button", numWrap);
+  let max = 100, lo = min;
+  const c = {
+    get value() { return +range.value; },
+    get editing() { return num.classList.contains("dirty") || document.activeElement === range; },
+    setMax(m) { max = m; range.max = m; num.max = m; },
+    setMin(m) { lo = m; range.min = m; num.min = m; },
+    set(v) { range.value = v; if (!num.classList.contains("dirty")) num.value = Math.round(v); },
+  };
+  const showHint = msg => { hint.hidden = !msg; hint.textContent = msg || ""; };
+  range.oninput = () => { num.value = range.value; num.classList.remove("dirty"); showHint(); onChange(+range.value); };
+  num.oninput = () => num.classList.add("dirty");
+  const commit = () => {
+    if (num.value.trim() === "" || isNaN(+num.value)) return revert();
+    let v = +num.value;
+    const clamped = Math.min(max, Math.max(lo, v));
+    showHint(clamped !== v ? (hintFor ? hintFor(v, max) : `Allowed range is ${lo} to ${max} ${unit}`) : "");
+    v = clamped;
+    num.classList.remove("dirty");
+    range.value = v; num.value = v;
+    onChange(v);
+  };
+  const revert = () => { num.classList.remove("dirty"); num.value = range.value; };
+  num.onkeydown = e => {
+    if (e.key === "Enter") { e.preventDefault(); commit(); num.blur(); }
+    else if (e.key === "Escape") { revert(); num.blur(); }
+  };
+  setBtn.onmousedown = e => e.preventDefault(); // keep focus so blur doesn't revert first
+  setBtn.onclick = commit;
+  num.onblur = () => { if (num.classList.contains("dirty")) revert(); };
+  return c;
+}
+
+const volHint = (v, max) => v <= max ? `Allowed range is 0–${max}%.`
+  : max <= 100 ? "Max is 100%. Turn on the volume boost at the top to go higher."
+  : max <= 150 ? "Max is 150%. Turn on Extra boost at the top to go up to 400%."
+  : `Max is ${max}%.`;
+
+/* ---------- master ---------- */
+const masterEl = $("#master");
+const masterMute = $(".mute", masterEl);
+const masterVol = control($(".ctl", masterEl), {
+  label: "Volume", unit: "%", step: 1, min: 0,
+  onChange: () => sendMaster(),
+});
+masterVol.setMax(100);
+function sendMaster() {
+  hold("master");
+  api("/api/master", { volume: masterVol.value / 100, muted: masterMute.getAttribute("aria-pressed") === "true" }).catch(() => {});
+}
+masterMute.onclick = () => {
+  masterMute.setAttribute("aria-pressed", masterMute.getAttribute("aria-pressed") !== "true");
+  sendMaster();
+};
+
+/* ---------- quality ---------- */
+const qualityBtns = [...document.querySelectorAll("#quality button")];
+function showQuality(high) {
+  qualityBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.high === String(high))));
+}
+qualityBtns.forEach(b => b.onclick = () => {
+  hold("quality");
+  const high = b.dataset.high === "true";
+  showQuality(high);
+  api("/api/quality", { high }).catch(() => {});
+});
+
+/* ---------- boost ---------- */
+const boostSw = $("#boostSw"), dlg = $("#boostDlg");
+boostSw.onchange = () => {
+  if (boostSw.checked) { boostSw.checked = false; dlg.showModal(); }
+  else setBoost(false);
+};
+$("#boostCancel").onclick = () => dlg.close();
+$("#boostOk").onclick = () => { dlg.close(); boostSw.checked = true; setBoost(true); };
+const extraSw = $("#extraSw"), extraDlg = $("#extraDlg"), limSw = $("#limSw");
+let boost = { on: false, extra: false, limiter: true };
+const volMax = () => boost.on ? (boost.extra ? 400 : 150) : 100;
+
+extraSw.onchange = () => {
+  if (extraSw.checked) { extraSw.checked = false; extraDlg.showModal(); }
+  else setExtra(false);
+};
+$("#extraCancel").onclick = () => extraDlg.close();
+$("#extraOk").onclick = () => { extraDlg.close(); setExtra(true); };
+limSw.onchange = () => {
+  hold("boost");
+  applyBoost({ ...boost, limiter: limSw.checked });
+  api("/api/limiter", { on: limSw.checked }).catch(() => {});
+};
+
+function setBoost(on) {
+  hold("boost");
+  applyBoost({ ...boost, on, extra: on && boost.extra });
+  api("/api/boost", { allow: on }).catch(() => {});
+}
+function setExtra(on) {
+  hold("boost");
+  applyBoost({ ...boost, extra: on });
+  api("/api/extra-boost", { on }).catch(() => {});
+}
+function applyBoost(b) {
+  boost = b;
+  boostSw.checked = b.on;
+  extraSw.checked = b.on && b.extra;
+  limSw.checked = b.limiter;
+  $("#boost2").hidden = !b.on;
+  $("#boostBar").classList.toggle("on", b.on);
+  $("#boostTxt").innerHTML = !b.on
+    ? "Volume is limited to 100%. Switch on to allow boosting up to 150%."
+    : `<b>Volume boost is on.</b> Volumes can go up to ${volMax()}%. Loud audio may distort or damage speakers.`
+      + (b.limiter ? "" : " <b>Soft limiter is off:</b> overloads will crackle.");
+  document.querySelectorAll(".grid .card, .extra").forEach(el => el._vol && el._vol.setMax(volMax()));
+}
+
+/* ---------- sources ---------- */
+function sourceCard(s) {
+  const el = document.createElement("div");
+  el.className = "card";
+  el.dataset.name = s.key;
+  el.innerHTML = `
+    <div class="row">
+      <label class="switch" title="Capture this source"><input type="checkbox" class="en"><span></span></label>
+      <div class="name"><div class="kind"></div><div class="nm"></div></div>
+      <span class="tag st"></span>
+    </div>
+    <div class="ctl"></div>
+    <div class="more">
+      <div class="meter"><div class="lvl"></div></div>
+      <div class="row" style="margin-top:8px">
+        <button class="mute" aria-pressed="false">Mute</button>
+        <button class="mk" type="button">Make master source</button>
+        <div class="stats"></div>
+      </div>
+    </div>
+    <div class="err" hidden></div>`;
+  el._kind = s.is_default_entry ? "Sound playing on · Windows default"
+    : s.kind === "input" ? "Microphone / line-in" : "Sound playing on";
+  $(".mk", el).onclick = () => { hold("master-source"); api("/api/master-source", { key: s.key }).catch(() => {}); };
+  const send = () => {
+    hold(s.key);
+    api("/api/source", {
+      key: s.key, enabled: $(".en", el).checked, volume: el._vol.value / 100,
+      muted: $(".mute", el).getAttribute("aria-pressed") === "true",
+    }).catch(() => {});
+  };
+  el._vol = control($(".ctl", el), { label: "Volume", unit: "%", step: 1, min: 0, onChange: send, hintFor: volHint });
+  el._vol.setMax(volMax());
+  $(".en", el).onchange = () => { el.classList.toggle("off", !$(".en", el).checked); send(); };
+  // A small dark (unused) card switches on when clicked anywhere.
+  el.addEventListener("click", e => {
+    if (!el.classList.contains("off") || e.target.closest(".switch")) return;
+    $(".en", el).checked = true;
+    $(".en", el).onchange();
+  });
+  $(".mute", el).onclick = e => {
+    const b = e.currentTarget; b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"); send();
+  };
+  return el;
+}
+
+function renderSources(sources) {
+  // In use first (master source on top), unused ones after; otherwise keep
+  // the hub's order so cards don't shuffle around.
+  const rank = s => !s.enabled ? 2 : s.is_master ? 0 : 1;
+  sources = sources.map((s, i) => [s, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+  syncList($("#sources"), sources, s => s.key, sourceCard, (el, s) => {
+    $(".nm", el).textContent = s.device || "(no default device)";
+    $(".kind", el).innerHTML = (s.is_master ? `<span class="badge">Master source</span> ` : "") + esc(el._kind);
+    $(".mk", el).hidden = !s.enabled || s.is_master;
+    if (!busy.has(s.key)) {
+      $(".en", el).checked = s.enabled;
+      el.classList.toggle("off", !s.enabled);
+      $(".mute", el).setAttribute("aria-pressed", s.muted);
+      if (!el._vol.editing) el._vol.set(Math.round(s.volume * 100));
+    }
+    let cls = "", txt = "off";
+    if (s.error) { cls = "bad"; txt = "problem"; }
+    else if (s.running && s.level > 0.001) { cls = "ok"; txt = "capturing"; }
+    else if (s.running) { cls = "warn"; txt = "silent"; }
+    else if (s.enabled) { cls = "warn"; txt = "starting…"; }
+    const st = $(".st", el); st.className = "tag st " + cls; st.textContent = txt;
+    meterTarget.set(s.key, s.running ? s.level : 0);
+    const hr = s.headroom == null ? "headroom: waiting for sound"
+      : s.headroom < 1.05 ? "no headroom: already at full level, boosting will distort"
+      : `headroom: can boost about ${Math.floor(s.headroom * 10) / 10}× (${Math.round(Math.min(s.headroom, 40) * 100)}%) cleanly`;
+    $(".stats", el).textContent = s.running ? `${s.sample_rate / 1000} kHz · ${s.channels} ch · ${hr}` : "";
+    const err = $(".err", el); err.hidden = !s.error; err.textContent = s.error || "";
+  });
+}
+
+/* Keep a list of cards in step with data, reusing existing cards. */
+function syncList(box, items, keyOf, make, update) {
+  const keys = new Set(items.map(keyOf));
+  [...box.children].forEach(c => { if (!keys.has(c.dataset.name)) c.remove(); });
+  items.forEach((it, i) => {
+    let el = [...box.children].find(c => c.dataset.name === keyOf(it));
+    if (!el) el = make(it);
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+    update(el, it);
+  });
+}
+
+/* ---------- outputs ---------- */
+function outputCard(o) {
+  const el = document.createElement("div");
+  el.className = "card";
+  el.dataset.name = o.name;
+  el.innerHTML = `
+    <div class="row">
+      <label class="switch" title="Play on this output"><input type="checkbox" class="en"><span></span></label>
+      <div class="name"></div>
+      <span class="tag st"></span>
+    </div>
+    <div class="ctl"></div>
+    <div class="extras" hidden>
+      <div class="head">Other sources on this output, relative to the master source. Output volume and delay above move these too.</div>
+      <div class="list"></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="mute" aria-pressed="false">Mute</button>
+      <div class="stats"></div>
+    </div>
+    <div class="err" hidden></div>`;
+  $(".name", el).textContent = o.name + (o.is_default ? "  (default)" : "");
+  el._extraRow = x => {
+    const row = document.createElement("div");
+    row.className = "extra";
+    row.dataset.name = x.key;
+    row.innerHTML = `<div class="src"></div><div class="ctl" style="margin-top:4px"></div>`;
+    const sendLane = () => {
+      hold(o.name + "|" + x.key);
+      api("/api/lane", { output: o.name, key: x.key, volume: row._vol.value / 100, delay_ms: row._dly.value }).catch(() => {});
+    };
+    const c = $(".ctl", row);
+    row._vol = control(c, { label: "Volume", unit: "%", step: 1, min: 0, onChange: sendLane, hintFor: volHint });
+    row._dly = control(c, { label: "Delay", unit: "ms", step: 5, min: -500, onChange: sendLane });
+    row._vol.setMax(volMax());
+    row._dly.setMax(500);
+    return row;
+  };
+  const send = () => {
+    hold(o.name);
+    api("/api/output", {
+      name: o.name, enabled: $(".en", el).checked, volume: el._vol.value / 100,
+      muted: $(".mute", el).getAttribute("aria-pressed") === "true", delay_ms: el._dly.value,
+    }).catch(() => {});
+  };
+  const ctl = $(".ctl", el);
+  el._vol = control(ctl, { label: "Volume", unit: "%", step: 1, min: 0, onChange: send, hintFor: volHint });
+  el._dly = control(ctl, { label: "Delay", unit: "ms", step: 5, min: -500, onChange: send });
+  el._vol.setMax(volMax());
+  el._dly.setMax(1000);
+  $(".en", el).onchange = () => { el.classList.toggle("off", !$(".en", el).checked); send(); };
+  // A small dark (off) card switches on when clicked anywhere.
+  el.addEventListener("click", e => {
+    if (!el.classList.contains("off") || e.target.closest(".switch")) return;
+    $(".en", el).checked = true;
+    $(".en", el).onchange();
+  });
+  $(".mute", el).onclick = e => {
+    const b = e.currentTarget; b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"); send();
+  };
+  return el;
+}
+
+function renderOutputs(outputs) {
+  const box = $("#outputs");
+  // Auto-sort: in use (switched on and working, or a Wi-Fi device that pressed
+  // Play) first, then switched on but not working, then off. Not by "sound
+  // right now", or cards would jump around whenever the music pauses.
+  const rank = o => !o.enabled ? 2 : (o.net ? o.net.playing : o.running && !o.error) ? 0 : 1;
+  const list = outputs.filter(o => !o.is_source).map((o, i) => [o, i])
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+  const names = new Set(list.map(o => o.name));
+  [...box.children].forEach(c => { if (!names.has(c.dataset.name)) c.remove(); });
+  if (!list.length) { box.innerHTML = `<div class="card sub">No other output devices found.</div>`; return; }
+  list.forEach((o, i) => {
+    let el = [...box.children].find(c => c.dataset.name === o.name);
+    if (!el) el = outputCard(o);
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+    el.classList.toggle("off", !o.enabled);
+    if (!busy.has(o.name)) {
+      $(".en", el).checked = o.enabled;
+      $(".mute", el).setAttribute("aria-pressed", o.muted);
+      if (!el._vol.editing) el._vol.set(Math.round(o.volume * 100));
+      if (!el._dly.editing) el._dly.set(Math.round(o.delay_ms));
+    }
+    const st = $(".st", el);
+    let cls = "", txt = "off";
+    if (o.error) { cls = "bad"; txt = "error"; }
+    else if (o.running && o.stats.playing) { cls = "ok"; txt = "playing"; }
+    else if (o.running) { cls = "warn"; txt = "waiting for sound"; }
+    else if (o.enabled) { cls = "warn"; txt = "starting…"; }
+    st.className = "tag st " + cls; st.textContent = txt;
+    let cl = $(".cl", el);
+    if (!cl) { cl = document.createElement("span"); st.before(cl); }
+    cl.hidden = !(o.clipping || o.limiting);
+    cl.className = "tag cl " + (o.clipping ? "clip" : "lim");
+    cl.textContent = o.clipping ? "clipping!" : "limiting";
+    cl.title = o.clipping ? "Too loud: the sound is distorting. Lower the volume or turn on the soft limiter."
+      : "The soft limiter is turning loud peaks down. Fine occasionally; constant limiting means it's too loud.";
+    if (o.kind === "network") {
+      const me = o.name === "net:" + Here.id;
+      $(".name", el).textContent = "Wi-Fi · " + o.label + (me ? "  (this device)" : "");
+      const n = o.net;
+      if (!o.enabled) { st.className = "tag st"; st.textContent = "off"; }
+      else if (n.playing && n.margin_ms < 0) { st.className = "tag st bad"; st.textContent = "connection too slow"; st.title = "Its audio arrives late: move it closer to the router, or put the host on 5 GHz Wi-Fi or a cable"; }
+      else if (n.playing) { st.className = "tag st ok"; st.textContent = "playing"; st.title = ""; }
+      else { st.className = "tag st warn"; st.textContent = "connected, not playing"; }
+      if (o.enabled && n.far && !(n.playing && n.margin_ms < 0)) {
+        st.className = "tag st " + (n.playing ? "ok" : "warn");
+        st.textContent = n.playing ? `far away · ${(n.far_ms / 1000).toFixed(1)} s later` : "far away, not playing";
+        st.title = "Connected over the internet (mobile data or a VPN), so it isn't in the room: it plays a bit later than the rest instead of making every device wait for it.";
+      }
+      let fs = $(".fsync", el);
+      if (!fs) {
+        fs = document.createElement("div");
+        fs.className = "row fsync small";
+        fs.style.marginTop = "10px";
+        fs.innerHTML = `<label class="switch"><input type="checkbox"><span></span></label>
+          <span style="flex:1 1 240px"><b>Force sync</b> <span class="sub">— keep this far-away device in sync with the room. Every device then waits for it, which can add more than 2 s of delay everywhere.</span></span>`;
+        $(".ctl", el).after(fs);
+        $("input", fs).onchange = async e => {
+          hold("fs:" + o.name, 3000);
+          try { await api("/api/force-sync", { name: o.name, on: e.target.checked }); } catch {}
+        };
+      }
+      fs.hidden = !(n.far || n.force_sync);
+      if (!busy.has("fs:" + o.name)) $("input", fs).checked = !!n.force_sync;
+      if (n.force_sync && n.far && o.enabled && !(n.playing && n.margin_ms < 0)) {
+        st.className = "tag st " + (n.playing ? "ok" : "warn"); st.textContent = n.playing ? "far away · force synced" : "far away, not playing";
+        st.title = "Everyone waits for this device so it stays in sync with the room.";
+      }
+      $(".stats", el).textContent = n.playing
+        ? `round trip ${n.rtt_ms.toFixed(0)} ms · time to spare ${n.margin_ms > 900 ? "plenty" : n.margin_ms.toFixed(0) + " ms"} · speaker latency ${n.output_latency_ms.toFixed(0)} ms · dropouts ${n.underruns} · skips ${n.jumps}`
+        : "Press \"Play here\" on that device to start.";
+    } else {
+      $(".name", el).textContent = o.label + (o.is_default ? "  (default)" : "");
+      $(".stats", el).textContent = o.running
+        ? `buffer ${o.stats.buffer_ms.toFixed(0)}/${o.stats.target_ms.toFixed(0)} ms · drift ${o.stats.correction_ppm.toFixed(0)} ppm · ${o.sample_rate / 1000} kHz ${o.channels} ch · dropouts ${o.underruns}`
+        : "";
+    }
+    const err = $(".err", el); err.hidden = !o.error; err.textContent = o.error || "";
+
+    const ex = $(".extras", el);
+    ex.hidden = !o.extras.length;
+    syncList($(".list", ex), o.extras, x => x.key, el._extraRow, (row, x) => {
+      $(".src", row).textContent = x.device;
+      if (!busy.has(o.name + "|" + x.key) && !busy.has("master-source")) {
+        // A master switch can leave a relative volume above the normal limit
+        // (to keep loudness identical); let the bar reach it.
+        const v = Math.round(x.volume * 100), lim = volMax();
+        row._vol.setMax(Math.max(lim, v));
+        if (!row._vol.editing) row._vol.set(v);
+        if (!row._dly.editing) row._dly.set(Math.round(x.delay_ms));
+      }
+    });
+  });
+  $("#netNote").textContent = state.net_active
+    ? `— Wi-Fi devices are playing, so everything waits ${Math.round(state.net_delay_ms)} ms (adjusts automatically to your Wi-Fi)`
+    : "— on this PC and on Wi-Fi devices that pressed \"Play here\"";
+  const note = $("#offsetNote");
+  note.hidden = !(state.global_offset_ms > 0.5);
+  note.textContent = `Some sources are set to play before the master, so every output is delayed by an extra ${Math.round(state.global_offset_ms)} ms to make room.`;
+}
+
+/* ---------- this device (Wi-Fi listener) ---------- */
+const Here = (() => {
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  };
+  const qs = new URLSearchParams(location.search);
+  let id = qs.get("id") || store.get("syncaudio.id");
+  if (!id) {
+    id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    store.set("syncaudio.id", id);
+  }
+  const ua = navigator.userAgent;
+  const guess = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android phone"
+    : /Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows PC" : /Linux/.test(ua) ? "Linux PC" : "Browser";
+  const nameEl = $("#hereName"), btn = $("#hereBtn"), st = $("#hereSt"), stats = $("#hereStats"), warn = $("#hereWarn");
+  // The name tells the devices apart in the host's output list. The host
+  // uses its own device name; browsers can't read a device's name, so other
+  // devices show their kind (iPhone, Android phone…).
+  let name = guess, isHub = false, givenName = null;
+  nameEl.textContent = guess;
+  const setHost = h => {
+    isHub = h.is_host;
+    name = isHub ? h.name : (givenName || guess);
+    nameEl.textContent = name;
+    warn.hidden = !isHub;
+    warn.textContent = "This is the host. Playing here as well usually causes an echo loop (the host would capture it again). Use the host's outputs below instead, and \"Play here\" on your other devices.";
+  };
+  let player = null;
+  const show = s => {
+    const map = { off: ["", "off"], connecting: ["warn", "connecting…"], syncing: ["warn", "syncing clock…"],
+      "waiting for sound": ["warn", "waiting for sound"], "switched off": ["", "switched off on the hub"], playing: ["ok", "playing in sync"] };
+    const [cls, txt] = map[s.state] || ["", s.state];
+    st.className = "tag " + cls; st.textContent = txt;
+    btn.textContent = s.state === "off" ? "Play here" : "Stop";
+    btn.className = s.state === "off" ? "primary" : "";
+    setQuiet(s.state !== "off" && !isHub);
+    $("#hereMark").hidden = s.state === "off";
+    const pop = $("#herePop");
+    pop.hidden = s.state === "off" || !s.canPopOut;
+    pop.textContent = s.poppedOut ? "Back to page" : "Pop out";
+    $("#hereKeep").textContent = s.state === "off" ? "" : [s.keep, s.codec === "opus" ? "Opus" : s.codec === "pcm" ? "plain audio" : ""].filter(Boolean).join(" · ");
+    if (s.slow && !isHub) { warn.hidden = false; warn.textContent = "The connection is too slow right now: sound arrives late, so you may hear gaps. Move closer to the router, or put the host on 5 GHz Wi-Fi or a cable."; }
+    else if (!isHub) warn.hidden = true;
+    stats.textContent = s.state === "off" ? "" :
+      `sync error ${Math.abs(s.errMs).toFixed(1)} ms · round trip ${s.rtt.toFixed(0)} ms · speaker latency ${s.outLatencyMs.toFixed(0)} ms · Wi-Fi delay ${Math.round(s.netDelayMs)} ms · ${s.rate / 1000} kHz · dropouts ${s.underruns} · skips ${s.jumps}`;
+  };
+  btn.onclick = async () => {
+    if (player) { player.stop(); player = null; return; }
+    if (isHub && !confirm("This is the host; playing here too will probably echo. Play anyway?")) return;
+    player = new SyncAudioPlayer({ id, name, onStatus: show, video: $("#hereVid") });
+    try { await player.start(); updateMedia(); } catch (e) { show({ state: "off" }); alert("Couldn't start audio: " + e); player = null; }
+  };
+  $("#hereMark").onclick = () => {
+    if (!player) return;
+    player.mark();
+    const b = $("#hereMark"); b.textContent = "Marked ✓"; setTimeout(() => { b.textContent = "I heard a stutter"; }, 1500);
+  };
+  $("#herePop").onclick = async () => {
+    if (!player) return;
+    try { await player.popOut(); } catch (e) { alert("Couldn't pop out: " + (e.message || e)); }
+  };
+  // The host can name this device (phones can't tell browsers their name).
+  const setName = given => {
+    if (isHub) return;
+    givenName = given || null;
+    const n = given || guess;
+    if (n === name) return;
+    name = n;
+    nameEl.textContent = name;
+    if (player) player.setName(name);
+  };
+  return { id, setHost, setName, player: () => player };
+})();
+
+/* Quiet listening mode: while another device (not the host) plays, the page
+   does as little as possible, since phones run the audio on the same thread:
+   no meter animation and slower refreshing. */
+let quiet = false;
+function setQuiet(on) {
+  if (on === quiet) return;
+  quiet = on;
+  $("#quietNote").hidden = !on;
+  if (!on) requestAnimationFrame(animateMeters);
+}
+
+/* ---------- level meters ----------
+   Levels come from a light endpoint ~12×/s; every animation frame the bar
+   eases toward the latest value (quick rise, slow fall) so it moves smoothly. */
+const meterTarget = new Map(), meterShown = new Map();
+async function pollLevels() {
+  if (quiet) { setTimeout(pollLevels, 1000); return; }
+  try {
+    const lv = await api("/api/levels");
+    for (const [k, v] of Object.entries(lv)) meterTarget.set(k, v);
+    for (const k of meterTarget.keys()) if (!(k in lv)) meterTarget.set(k, 0);
+  } catch {}
+  setTimeout(pollLevels, quiet ? 1000 : 80);
+}
+function animateMeters() {
+  document.querySelectorAll("#sources .card").forEach(el => {
+    const k = el.dataset.name;
+    const target = Math.min(1, Math.sqrt(meterTarget.get(k) || 0) * 1.4);
+    const cur = meterShown.get(k) || 0;
+    const next = cur + (target - cur) * (target > cur ? 0.35 : 0.08);
+    meterShown.set(k, next);
+    const bar = $(".lvl", el);
+    if (bar) bar.style.transform = `scaleX(${next.toFixed(4)})`;
+  });
+  if (!quiet) requestAnimationFrame(animateMeters);
+}
+pollLevels();
+requestAnimationFrame(animateMeters);
+
+/* ---------- host & networks ---------- */
+function renderNets(h) {
+  $("#hostLine").textContent = h.is_host ? `This device is the host (${h.name}).` : `Host: ${h.name}.`;
+  $("#netSec").hidden = !h.is_host;
+  if (!h.is_host) return;
+  const box = $("#nets");
+  if (!h.networks.length) { box.innerHTML = `<div class="sub">No network connections found. Only this device can open SyncAudio.</div>`; return; }
+  const anyOn = h.networks.some(n => n.enabled);
+  box.innerHTML = `<div class="nets">` + h.networks.map(n => {
+    const kind = n.hardware ? (n.wireless ? "Wi-Fi" : "Wired") : "Virtual · VPN / tunnel";
+    // Card colour: off = dark; red = switched on but other devices can't get in;
+    // green = reachable; yellow = anything else (starting, firewall unknown).
+    const [cls, label, tip] = !n.enabled ? ["off", "off", "Click to let devices on this network connect"]
+      : n.error ? ["bad", "can't open", n.error]
+      : n.firewall_ok === false ? ["bad", "blocked by firewall", "Windows Firewall blocks other devices here (see below)"]
+      : !n.listening ? ["warn", "starting…", "Opening the connection"]
+      : n.firewall_ok == null ? ["warn", "firewall unknown", "Couldn't check Windows Firewall for this network"]
+      : ["ok", "reachable", "Devices on this network can connect"];
+    const tagCls = cls === "off" ? "" : cls;
+    return `<div class="ncard ${cls}" role="switch" tabindex="0" aria-checked="${n.enabled}" data-name="${esc(n.name)}" data-on="${n.enabled}"
+        title="${esc(tip)} (click to switch ${n.enabled ? "off" : "on"})">
+      <div class="top2"><div class="name">${esc(n.name)}</div><span class="tag ${tagCls}">${esc(label)}</span></div>
+      <div class="sub small">${kind} · ${esc(n.description)}</div>
+      ${n.enabled ? `<a href="${n.url}" target="_blank" rel="noopener">${n.url}</a>` : `<span class="sub small">${n.ip}</span>`}
+    </div>`;
+  }).join("") + `</div>` + fwNote(h) + (anyOn ? `<p class="sub small" style="margin:10px 0 0">Click a card to switch that network on or off. On another device on a switched-on network, open its link and press "Play here".</p>`
+    : `<p class="err" style="margin:10px 0 0">Every network is off: only this device can open SyncAudio. Click a card to switch one on.</p>`);
+  box.querySelectorAll(".fwBtn").forEach(b => b.onclick = () => fixFirewall(b.dataset.act));
+  box.querySelectorAll(".ncard").forEach(card => {
+    const toggle = async () => {
+      busy.set("nets", 1);
+      card.classList.add("busy");
+      try { renderNets(await api("/api/network", { name: card.dataset.name, on: card.dataset.on !== "true" })); }
+      catch (e) { alert("Couldn't change the network: " + e); card.classList.remove("busy"); }
+      finally { busy.delete("nets"); }
+    };
+    card.onclick = e => { if (!e.target.closest("a")) toggle(); };
+    card.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
+  });
+}
+const catName = c => c === "domain" ? "a managed (domain)" : c === "public" ? "a Public" : "a Private";
+function fwNote(h) {
+  if (h.firewall_busy) return `<p class="small" style="margin:10px 0 0;color:var(--warn)">Waiting for you to answer the Windows prompt…</p>`;
+  const blocked = h.networks.filter(n => n.enabled && n.firewall_ok === false && n.category);
+  let out = "";
+  if (blocked.length) {
+    const why = blocked.map(n => n.category === "private" ? esc(n.name)
+      : `${esc(n.name)} (${catName(n.category)} network in Windows: allowed only on this host's address there, ${esc(n.ip)})`).join(", ");
+    out += `<div class="row" style="margin-top:10px;justify-content:flex-start;gap:10px">
+      <button class="primary fwBtn" data-act="allow" type="button">Allow through Windows Firewall</button>
+      <span class="sub small" style="flex:1 1 300px">Other devices can't get in on ${why} yet. Windows will ask you to approve; this only lets SyncAudio in, nothing else.</span>
+    </div>`;
+  }
+  if (h.firewall_rules > 0) out += `<div class="row" style="margin-top:10px;justify-content:flex-start;gap:10px">
+      <button class="fwBtn" data-act="remove" type="button">Remove firewall rules</button>
+      <span class="sub small" style="flex:1 1 300px">SyncAudio has ${h.firewall_rules} rule${h.firewall_rules === 1 ? "" : "s"} in Windows Firewall. Removing them blocks other devices again (Windows asks you to approve).
+      ${h.installed ? `Uninstalling SyncAudio from Windows Settings › Apps removes them too.` : `<b>Not installed:</b> if you delete this program, remove its rules here first (deleting the file doesn't remove them).`}</span>
+    </div>`;
+  if (h.firewall_error) out += `<p class="sub small" style="margin:8px 0 0">Couldn't read Windows Firewall: ${esc(h.firewall_error)}</p>`;
+  if (!h.installed) out += `<div class="row" style="margin-top:10px;justify-content:flex-start;gap:10px">
+      <button class="fwBtn" data-act="install" type="button">Install on this PC</button>
+      <span class="sub small" style="flex:1 1 300px">Runs SyncAudio from a fixed place, starts it with Windows, adds a Start menu shortcut, and lets you uninstall it (firewall rules included) from Settings › Apps.</span>
+    </div>`;
+  return out;
+}
+async function fixFirewall(action) {
+  if (action === "install") {
+    const r = await fetch("/api/install", { method: "POST" });
+    alert(r.ok ? "The installer opened on the host: answer its questions there. This page reconnects once the installed copy is running." : "Couldn't start the installer.");
+    return;
+  }
+  if (action === "remove" && !confirm("Remove SyncAudio's Windows Firewall rules? Other devices won't be able to connect until you allow it again.")) return;
+  busy.set("nets", 1);
+  renderNets({ ...hostInfo, firewall_busy: true });
+  try {
+    const r = await fetch("/api/firewall", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+    if (!r.ok) throw new Error(await r.text());
+    hostInfo = await r.json();
+  } catch (e) { alert("Firewall not changed: " + e.message); }
+  finally { busy.delete("nets"); renderNets(hostInfo); }
+}
+let hostInfo = null;
+async function pollHost() {
+  try {
+    const h = hostInfo = await api("/api/host");
+    Here.setHost(h);
+    if (!busy.has("nets") && !document.activeElement?.closest?.("#nets a")) renderNets(h);
+  } catch {}
+  setTimeout(pollHost, quiet ? 6000 : 2000);
+}
+pollHost();
+
+function renderInUse(outputs) {
+  const used = outputs.filter(o => o.enabled && (o.net ? o.net.playing : o.running && !o.error));
+  $("#inUse").innerHTML = `<span class="sub">Playing on:</span>` + (used.length
+    ? used.map(o => `<span class="tag ok">${esc(o.net ? "Wi-Fi · " + o.label : o.label)}</span>`).join("")
+    : `<span class="sub">nothing yet: switch on an output below</span>`);
+}
+
+/* ---------- diagnostics (host only): full view lives on /diag ---------- */
+async function pollDiag() {
+  if (hostInfo && hostInfo.is_host && !quiet) {
+    $("#diagSec").hidden = false;
+    try {
+      const d = await api("/api/diag");
+      let n = 0, heard = 0;
+      for (const c of Object.values(d.counts)) for (const [k, v] of Object.entries(c)) { n += v; if (k === "heard_stutter") heard += v; }
+      $("#diagSum").textContent = n ? `${n} event${n === 1 ? "" : "s"} recorded` + (heard ? `, ${heard} stutter${heard === 1 ? "" : "s"} marked` : "") + "." : "Nothing recorded yet.";
+    } catch {}
+  }
+  setTimeout(pollDiag, 5000);
+}
+pollDiag();
+
+/* ---------- remote control ---------- */
+let ctlInfo = null, nowPlaying = null;
+const deviceLabel = () => {
+  const ua = navigator.userAgent;
+  const kind = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android phone"
+    : /Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows PC" : /Linux/.test(ua) ? "Linux PC" : "Browser";
+  const br = /EdgA?\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox"
+    : /Chrome\//.test(ua) ? (navigator.brave ? "Brave" : "Chrome") : /Safari\//.test(ua) ? "Safari" : "";
+  return br ? `${kind} (${br})` : kind;
+};
+const sinceTxt = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(ms).toLocaleDateString(); };
+
+function renderControl(c) {
+  ctlInfo = c;
+  document.body.classList.toggle("readonly", !c.can_control);
+  // Other devices: where they stand.
+  const bar = $("#ctlBar");
+  bar.hidden = c.is_host || c.standing === "allowed";
+  const msg = {
+    can_ask: [`You can listen here. To change volumes and play/pause, ask the host for control.`, "Ask for control"],
+    waiting: [`Waiting for the host to allow this device (${esc(deviceLabel())})… Answer on the host's SyncAudio page.`, ""],
+    denied: [`The host didn't allow this device to control. You can ask again in a minute.`, ""],
+    listen_only: [`The host set SyncAudio to <b>listen only</b>: you can play here, but not change settings.`, ""],
+  }[c.standing] || ["", ""];
+  bar.innerHTML = `<span class="small" style="flex:1 1 260px">${msg[0]}</span>` + (msg[1] ? `<button class="primary" id="askCtl" type="button">${msg[1]}</button>` : "");
+  const ask = $("#askCtl");
+  if (ask) ask.onclick = async () => {
+    ask.disabled = true;
+    try {
+      const r = await fetch("/api/control/request", { method: "POST", headers: { "Content-Type": "application/json", "X-SyncAudio-Key": deviceKey }, body: JSON.stringify({ name: deviceLabel() }) });
+      if (r.ok) renderControl(await r.json());
+    } finally { ask.disabled = false; }
+  };
+  // The host: mode, requests, allowed devices.
+  $("#ctlSec").hidden = !c.is_host;
+  const rb = $("#reqBar");
+  rb.hidden = !c.is_host || !c.requests.length;
+  if (!c.is_host) { Here.setName(c.my_name); updateMedia(); return; }
+  if (!busy.has("ctlMode")) $("#ctlMode").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === c.mode));
+  // Device cards: green = allowed, red = not allowed, yellow = asking.
+  // Click one to allow it / take control away again.
+  const devs = c.devices || [];
+  const cards = devs.map(d => {
+    const [cls, tag] = d.asking ? ["warn", "asking"] : d.allowed ? ["ok", "allowed"] : ["bad", "not allowed"];
+    const seen = d.online ? "open now" : d.last_seen ? `last seen ${sinceTxt(d.last_seen)}` : "not seen since the hub started";
+    return `<div class="ncard ${cls} ${d.online ? "" : "away"}" role="switch" tabindex="0" aria-checked="${d.allowed}" data-dev="${d.id}" data-allowed="${d.allowed}"
+        title="Click to ${d.allowed ? "take control away from" : "allow"} this device">
+      <div class="top2"><div class="name">${esc(d.name || "A device")}</div><span class="tag ${cls}">${tag}</span></div>
+      <div class="sub small">${esc([d.addr, seen].filter(Boolean).join(" · "))}</div>
+      <div class="row" style="gap:6px">${d.asking ? `<button class="deny" data-deny="${d.id}" type="button">Deny</button>` : ""}<button class="deny" data-rename="${d.id}" data-name="${esc(d.name || "")}" type="button" title="Give this device a name (phones can't tell browsers their own name)">Rename</button></div>
+    </div>`;
+  }).join("");
+  $("#ctlDevs").innerHTML = (c.mode === "approved" ? `<div class="small sub" style="margin-bottom:8px">Click a device to allow it (green) or take control away (red). Devices show up here once they open SyncAudio.</div>`
+      : `<div class="small sub" style="margin-bottom:8px">These choices apply when <b>Approved devices</b> is selected.</div>`) +
+    (devs.length ? `<div class="nets">${cards}</div>` : `<div class="sub small">No other device has opened SyncAudio yet.</div>`);
+  $("#ctlDevs").querySelectorAll(".ncard").forEach(card => {
+    const toggle = async () => {
+      const allowed = card.dataset.allowed === "true";
+      try { renderControl(await api(allowed ? "/api/control/revoke" : "/api/control/decide", { id: card.dataset.dev, allow: true })); } catch { pollControl(true); }
+    };
+    card.onclick = e => { if (!e.target.closest("button")) toggle(); };
+    const rn = $("[data-rename]", card);
+    if (rn) rn.onclick = async () => {
+      const name = prompt("Name for this device (leave empty to go back to its own guess):", rn.dataset.name);
+      if (name === null) return;
+      try { renderControl(await api("/api/control/rename", { id: rn.dataset.rename, name })); } catch { pollControl(true); }
+    };
+    card.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
+  });
+  rb.innerHTML = c.requests.length ? `<span class="small" style="flex:1 1 260px"><b>${esc(c.requests[0].name || "A device")}</b> (${esc(c.requests[0].addr)}) asks to control SyncAudio${c.requests.length > 1 ? ` (+${c.requests.length - 1} more)` : ""}.</span>
+      <button class="primary" data-allow="${c.requests[0].id}" type="button">Allow</button><button data-deny="${c.requests[0].id}" type="button">Deny</button>` : "";
+  document.querySelectorAll("[data-allow],[data-deny],[data-revoke]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.allow || b.dataset.deny || b.dataset.revoke;
+    const path = b.dataset.revoke ? "/api/control/revoke" : "/api/control/decide";
+    try { renderControl(await api(path, { id, allow: !!b.dataset.allow })); } catch { pollControl(true); }
+  });
+  document.title = c.requests.length ? `(${c.requests.length}) SyncAudio` : "SyncAudio";
+  updateMedia();
+}
+$("#ctlMode").querySelectorAll("button").forEach(b => b.onclick = async () => {
+  hold("ctlMode");
+  $("#ctlMode").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  try { renderControl(await api("/api/control/mode", { mode: b.dataset.mode })); } catch {}
+});
+let ctlTimer = null;
+async function pollControl(now) {
+  clearTimeout(ctlTimer);
+  try { renderControl(await api("/api/control?name=" + encodeURIComponent(deviceLabel()))); } catch {}
+  const waiting = ctlInfo && ctlInfo.standing === "waiting";
+  ctlTimer = setTimeout(pollControl, waiting || (ctlInfo && ctlInfo.is_host) ? 2000 : quiet ? 8000 : 4000);
+}
+pollControl();
+
+/* Every app/tab that tells Windows what it plays gets its own small player.
+   The lock-screen buttons follow the one last used here (else one playing). */
+let mediaPick = null;
+try { mediaPick = localStorage.getItem("syncaudio.mediaApp"); } catch {}
+function chosenApp(np) {
+  const apps = (np && np.apps) || [];
+  return apps.find(a => a.id === mediaPick) || apps.find(a => a.playing) || apps[0] || null;
+}
+const KIND = { tab: "Browser tab", app: "App", other: "Other" };
+function renderMedia(np) {
+  nowPlaying = np;
+  const box = $("#players");
+  const apps = (np && np.apps) || [];
+  const sig = JSON.stringify(apps);
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.innerHTML = apps.length ? apps.map(a => `<div class="player" data-app="${esc(a.id)}">
+        <div class="src">${esc(KIND[a.kind] || "Other")} · ${esc(a.app || "Unknown")}<span class="tag ${a.playing ? "ok" : ""}">${a.playing ? "playing" : "paused"}</span></div>
+        <div class="title">${esc(a.title || "Unknown title")}</div>
+        <div class="who">${esc(a.artist || "")}</div>
+        <div class="transport ctrl">
+          <button type="button" data-act="previous" title="Previous" aria-label="Previous" ${a.can_previous ? "" : "disabled"}>⏮</button>
+          <button type="button" data-act="play_pause" title="Play / pause" aria-label="Play or pause">${a.playing ? "⏸" : "▶"}</button>
+          <button type="button" data-act="next" title="Next" aria-label="Next" ${a.can_next ? "" : "disabled"}>⏭</button>
+        </div></div>`).join("")
+      : `<div class="sub small">No app on the host says what it's playing. These buttons press the host's media keys instead.</div>
+         <div class="transport ctrl"><button type="button" data-act="previous">⏮</button><button type="button" data-act="play_pause">⏯</button><button type="button" data-act="next">⏭</button></div>`;
+    box.querySelectorAll("[data-act]").forEach(b => b.onclick = () => {
+      const p = b.closest(".player");
+      if (p) { mediaPick = p.dataset.app; try { localStorage.setItem("syncaudio.mediaApp", mediaPick); } catch {} }
+      mediaAction(b.dataset.act, p ? p.dataset.app : null);
+    });
+  }
+  updateMedia();
+}
+async function mediaAction(action, app) {
+  if (app === undefined) { const a = chosenApp(nowPlaying); app = a ? a.id : null; }
+  try { renderMedia(await api("/api/media", { action, app })); } catch {}
+}
+/* Hand the lock-screen buttons to the player on this device (if it plays). */
+function updateMedia() {
+  const a = chosenApp(nowPlaying);
+  const np = a ? { ...a, known: true } : { known: false };
+  if (typeof Here !== "undefined" && Here.player()) Here.player().setMedia(np, !!(ctlInfo && ctlInfo.can_control), mediaAction);
+}
+async function pollMedia() {
+  try { if (!nowPlaying || !document.hidden || (typeof Here !== "undefined" && Here.player())) renderMedia(await api("/api/media")); } catch {}
+  setTimeout(pollMedia, quiet ? 4000 : 2000);
+}
+pollMedia();
+
+/* ---------- polling ---------- */
+async function poll() {
+  try {
+    state = await api("/api/state");
+    if (!busy.has("quality")) showQuality(state.high_quality);
+    const b = { on: state.allow_boost, extra: state.extra_boost, limiter: state.limiter };
+    if (!busy.has("boost") && (b.on !== boost.on || b.extra !== boost.extra || b.limiter !== boost.limiter)) applyBoost(b);
+    if (!busy.has("master")) {
+      if (!masterVol.editing) masterVol.set(Math.round(state.master_volume * 100));
+      masterMute.setAttribute("aria-pressed", state.master_muted);
+    }
+    renderSources(state.sources);
+    renderOutputs(state.outputs);
+    renderInUse(state.outputs);
+    const c = $("#conn"); c.textContent = "connected"; c.className = "tag ok";
+  } catch (e) {
+    console.error(e);
+    const c = $("#conn"); c.textContent = "hub not reachable"; c.className = "tag bad";
+  }
+  setTimeout(poll, quiet ? 3000 : 700);
+}
+applyBoost(boost);
+poll();
+</script>
+</body>
+</html>
