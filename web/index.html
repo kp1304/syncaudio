@@ -18,7 +18,32 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 1600px; margin: 0 auto; padding: 20px clamp(16px, 3vw, 40px) 48px; }
+  main { padding: 0 clamp(12px, 1.6vw, 28px) 32px; }
+  /* Dashboard: a top bar, a side column (player, volume, this device,
+     remote control) and a main column (networks, sources, outputs). */
+  .topbar { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px);
+            margin: 0 calc(-1 * clamp(12px, 1.6vw, 28px)); padding: 12px clamp(12px, 1.6vw, 28px); border-bottom: 1px solid var(--line); }
+  header.topbar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
+  .topbar .tb-left { margin: 0; min-width: 0; }
+  .topbar .tb-mid { text-align: center; line-height: 1.1; }
+  .topbar .credit { font-size: 11px; color: var(--muted); letter-spacing: .04em; margin-top: 2px; }
+  .topbar .tb-right { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+  @media (max-width: 700px) {
+    header.topbar { grid-template-columns: 1fr auto; }
+    .topbar .tb-mid { grid-column: 1 / -1; grid-row: 1; }
+    .topbar .tb-left { grid-row: 2; }
+  }
+  .topbar .btn { text-decoration: none; color: var(--text); font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+                 display: inline-flex; gap: 6px; align-items: center; }
+  .topbar .btn:hover { border-color: var(--accent); }
+  .topbar .count { background: var(--warn); color: #fff; border-radius: 99px; font-size: 11px; padding: 0 6px; font-weight: 700; }
+  .dash { display: grid; grid-template-columns: minmax(320px, 440px) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 14px; }
+  .dash > .col { display: grid; gap: 16px; min-width: 0; }
+  @media (max-width: 1000px) { .dash { grid-template-columns: 1fr; } }
+  .panel { background: color-mix(in srgb, var(--card) 45%, var(--bg)); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px 14px; min-width: 0; }
+  .panel > h2 { margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .panel > h2 .hint2 { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .panel .card { background: var(--card); }
   h1 { font-size: 22px; margin: 0; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 24px 0 10px; }
   .sub { color: var(--muted); margin: 0; }
@@ -149,10 +174,20 @@
   .player .src .tag { text-transform: none; letter-spacing: 0; }
   .transport button { min-width: 52px; font-size: 18px; padding: 6px 14px; }
   .modes { display: grid; gap: 6px; }
-  .modes button { display: grid; grid-template-columns: minmax(130px, 170px) 1fr; gap: 12px; align-items: center; text-align: left;
+  .modes { container-type: inline-size; }
+  .modes button { display: grid; grid-template-columns: 9.5em 1fr; gap: 10px; align-items: center; text-align: left;
                   padding: 10px 14px; border-radius: 10px; }
   .modes button b { font-weight: 600; }
-  .modes button span { color: var(--muted); font-size: 13px; }
+  .modes button span { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+  @container (max-width: 300px) { .modes button { grid-template-columns: 1fr; gap: 2px; } }
+  /* Firewall & install: one compact line, details on demand. */
+  .fwbar { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 10px; }
+  .fwbar summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+  .fwbar summary::-webkit-details-marker { display: none; }
+  .fwbar summary::after { content: "Manage ▾"; margin-left: auto; color: var(--accent); }
+  .fwbar[open] summary::after { content: "Close ▴"; }
+  .fwbar .fwitem { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .fwbar .fwitem .sub { flex: 1 1 280px; }
   .modes button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .modes button[aria-pressed=true] b::before { content: "● "; color: var(--accent); }
   .modes button[aria-pressed=false] b::before { content: "○ "; color: var(--muted); }
@@ -165,7 +200,13 @@
   .devrow .nm { flex: 1 1 200px; }
   dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text);
            max-width: 440px; width: calc(100% - 32px); padding: 20px; }
-  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog::backdrop { background: rgba(0,0,0,.5); backdrop-filter: blur(2px); }
+  dialog[open] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 28px 4px color-mix(in srgb, var(--accent) 45%, transparent), 0 18px 50px rgba(0,0,0,.45); }
+  dialog.warnglow[open] { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn), 0 0 28px 4px color-mix(in srgb, var(--warn) 45%, transparent), 0 18px 50px rgba(0,0,0,.45); }
+  dialog.badglow[open] { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad), 0 0 28px 4px color-mix(in srgb, var(--bad) 45%, transparent), 0 18px 50px rgba(0,0,0,.45); }
+  .dlginfo { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+  .dlginfo dt { color: var(--muted); }
+  .dlginfo dd { margin: 0; overflow-wrap: anywhere; }
   dialog h3 { margin: 0 0 8px; color: var(--warn); }
   dialog ul { padding-left: 18px; margin: 8px 0 16px; color: var(--muted); }
   dialog .row { justify-content: flex-end; }
@@ -173,15 +214,29 @@
 </head>
 <body>
 <main>
-  <header>
-    <h1>SyncAudio</h1>
-    <p class="sub">Sound from the host, played on several outputs at once. <span id="hostLine"></span></p>
-    <span id="conn" class="tag">connecting…</span>
+  <header class="topbar">
+    <p class="sub small tb-left">Sound from the host, played on several outputs at once. <span id="hostLine"></span></p>
+    <div class="tb-mid"><h1>SyncAudio</h1><div class="credit">made by dejunkyp</div></div>
+    <div class="tb-right">
+      <a class="btn" id="diagBtn" href="/diag" target="_blank" rel="noopener" hidden>Diagnostics <span class="count" id="diagSum" hidden></span></a>
+      <span id="conn" class="tag">connecting…</span>
+    </div>
   </header>
 
   <div class="ctlbar" id="ctlBar" hidden></div>
   <div class="ctlbar req" id="reqBar" hidden></div>
 
+  <div class="dash">
+    <div class="col">
+      <section class="panel">
+        <h2>Playing on the host</h2>
+    <div class="card np" id="npCard">
+      
+      <div id="players"></div>
+    </div>
+      </section>
+      <section class="panel">
+        <h2>Volume</h2>
   <div class="boost ctrl" id="boostBar">
     <label class="switch" title="Allow volume above 100%"><input type="checkbox" id="boostSw"><span></span></label>
     <div class="txt small" id="boostTxt"></div>
@@ -193,12 +248,7 @@
     </div>
   </div>
 
-  <div class="top" style="margin-top:12px">
-    <div class="card np" id="npCard">
-      <h3 style="margin:0 0 6px">Playing on the host</h3>
-      <div id="players"></div>
-    </div>
-    <div class="card ctrl" id="master">
+    <div class="card ctrl" id="master" style="margin-top:10px">
       <div class="row"><h3 class="name" style="margin:0">Master volume</h3><button class="mute" aria-pressed="false">Mute all</button></div>
       <p class="sub small" style="margin-top:4px">Turns every output down together, keeping their balance.</p>
       <div class="ctl"></div>
@@ -210,14 +260,9 @@
         </div>
       </div>
     </div>
-  </div>
-
-  <section id="netSec" hidden>
-  <h2>Networks <span style="text-transform:none;letter-spacing:0">— which connections other devices may use to reach this host (only the host can change this)</span></h2>
-  <div id="nets"></div>
-  </section>
-
-  <h2>This device</h2>
+      </section>
+      <section class="panel">
+        <h2>This device</h2>
   <div class="card" id="here">
     <div class="row">
       <div><div class="name" id="hereName">…</div><div class="sub small">Play the sound here too, in sync with the other outputs</div></div>
@@ -235,9 +280,9 @@
     <p class="err" id="hereWarn" hidden style="margin-bottom:0"></p>
     <p class="sub small" style="margin:8px 0 0">Keep this page open while listening: the screen stays on by itself. To use other apps meanwhile, press <b>Pop out</b>. On iPhone, also turn the silent switch off.</p>
   </div>
-
-  <section id="ctlSec" hidden>
-  <h2>Remote control <span style="text-transform:none;letter-spacing:0">— which other devices may change settings and press play/pause (only the host can change this)</span></h2>
+      </section>
+      <section class="panel" id="ctlSec" hidden>
+        <h2>Remote control <span class="hint2">— who may change settings and press play/pause (host only)</span></h2>
   <div class="card">
     <div class="row">
       <div class="modes" id="ctlMode" style="flex:1">
@@ -248,28 +293,30 @@
     </div>
     <div id="ctlDevs" style="margin-top:14px"></div>
   </div>
+      </section>
+    </div>
+    <div class="col">
+  <section class="panel" id="netSec" hidden>
+  <h2>Networks <span class="hint2">— which connections other devices may use to reach this host (only the host can change this)</span></h2>
+  <div id="nets"></div>
   </section>
-
-  <section id="diagSec" hidden>
-  <h2>Diagnostics</h2>
-  <div class="card row">
-    <span class="sub small" id="diagSum" style="flex:1"></span>
-    <a href="/diag" target="_blank" rel="noopener"><button type="button">Open diagnostics</button></a>
-  </div>
-  </section>
-
-  <h2>Sources <span style="text-transform:none;letter-spacing:0">— turn on as many as you like; they're mixed together</span></h2>
+      <section class="panel">
+        <h2>Sources <span class="hint2">— turn on as many as you like; they're mixed together</span></h2>
   <div class="grid ctrl" id="sources"></div>
-
-  <h2>Outputs <span style="text-transform:none;letter-spacing:0" id="netNote"></span></h2>
+      </section>
+      <section class="panel">
+        <h2>Outputs <span class="hint2" id="netNote"></span></h2>
   <div class="inuse small" id="inUse"></div>
   <p class="sub small" id="offsetNote" hidden style="margin:-4px 0 10px"></p>
   <div class="grid ctrl" id="outputs"></div>
   <p class="sub small" style="margin-top:12px">A device you capture as a source plays normally and can't also be an output (that would echo).
     Use <b>Delay</b> to line up outputs: add delay to the ones you hear <i>early</i>.</p>
+      </section>
+    </div>
+  </div>
 </main>
 
-<dialog id="boostDlg">
+<dialog id="boostDlg" class="warnglow">
   <h3>Allow volume above 100%?</h3>
   <p class="small" style="margin:0">Boosting past 100% amplifies the signal digitally. This can:</p>
   <ul class="small">
@@ -284,7 +331,7 @@
   </div>
 </dialog>
 
-<dialog id="extraDlg">
+<dialog id="extraDlg" class="warnglow">
   <h3>Allow extra boost up to 400%?</h3>
   <p class="small" style="margin:0">400% is about 4× louder (+12 dB) than the original. Only quiet sources have room for that:
     check the <b>headroom</b> shown on each source first.</p>
@@ -333,6 +380,42 @@ async function api(path, body) {
   if (!r.ok) throw new Error(r.status);
   return r.json();
 }
+
+/* In-page dialogs instead of the browser's alert/confirm/prompt popups. */
+function uiDialog({ title = "SyncAudio", text = "", ok = "OK", cancel = null, danger = false, input = null, info = null }) {
+  return new Promise(resolve => {
+    let d = document.getElementById("uiDlg");
+    if (!d) {
+      d = document.createElement("dialog");
+      d.id = "uiDlg";
+      d.innerHTML = `<h3 style="color:var(--text)"></h3><dl class="dlginfo" hidden></dl><p class="small" style="margin:0 0 14px;white-space:pre-line"></p>
+        <input type="text" style="width:100%;margin:0 0 14px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit" hidden>
+        <div class="row" style="justify-content:flex-end"><button type="button" data-r="cancel"></button><button type="button" data-r="ok"></button></div>`;
+      document.body.appendChild(d);
+    }
+    const [h, p, inp] = [d.querySelector("h3"), d.querySelector("p"), d.querySelector("input")];
+    const [bc, bo] = [d.querySelector('[data-r="cancel"]'), d.querySelector('[data-r="ok"]')];
+    h.textContent = title; p.textContent = text;
+    // Optional facts shown above the text, e.g. [["IP address", "192.168.1.5"]].
+    const dl = d.querySelector(".dlginfo");
+    dl.hidden = !info || !info.length;
+    dl.innerHTML = (info || []).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+    d.className = danger ? "badglow" : "";
+    inp.hidden = input === null; inp.value = input ?? "";
+    bc.hidden = cancel === null; bc.textContent = cancel || "";
+    bo.textContent = ok; bo.className = danger ? "danger" : "primary";
+    const done = v => { d.close(); resolve(v); };
+    bo.onclick = () => done(input === null ? true : inp.value);
+    bc.onclick = () => done(input === null ? false : null);
+    d.oncancel = e => { e.preventDefault(); done(input === null ? (cancel === null) : null); };
+    inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); bo.onclick(); } };
+    d.showModal();
+    (input === null ? bo : inp).focus();
+  });
+}
+const uiAlert = (text, title) => uiDialog({ text, title });
+const uiConfirm = (text, { title, ok = "OK", danger = false } = {}) => uiDialog({ text, title, ok, cancel: "Cancel", danger });
+const uiPrompt = (text, value, { title, ok = "Save", info } = {}) => uiDialog({ text, title, ok, cancel: "Cancel", input: value || "", info });
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
@@ -510,7 +593,8 @@ function sourceCard(s) {
 function renderSources(sources) {
   // In use first (master source on top), unused ones after; otherwise keep
   // the hub's order so cards don't shuffle around.
-  const rank = s => !s.enabled ? 2 : s.is_master ? 0 : 1;
+  // Unused (small dark cards) first, then the master, then the rest in use.
+  const rank = s => !s.enabled ? 0 : s.is_master ? 1 : 2;
   sources = sources.map((s, i) => [s, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   syncList($("#sources"), sources, s => s.key, sourceCard, (el, s) => {
     $(".nm", el).textContent = s.device || "(no default device)";
@@ -617,7 +701,7 @@ function renderOutputs(outputs) {
   // Auto-sort: in use (switched on and working, or a Wi-Fi device that pressed
   // Play) first, then switched on but not working, then off. Not by "sound
   // right now", or cards would jump around whenever the music pauses.
-  const rank = o => !o.enabled ? 2 : (o.net ? o.net.playing : o.running && !o.error) ? 0 : 1;
+  const rank = o => !o.enabled ? 0 : (o.net ? o.net.playing : o.running && !o.error) ? 1 : 2;
   const list = outputs.filter(o => !o.is_source).map((o, i) => [o, i])
     .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   const names = new Set(list.map(o => o.name));
@@ -762,9 +846,9 @@ const Here = (() => {
   };
   btn.onclick = async () => {
     if (player) { player.stop(); player = null; return; }
-    if (isHub && !confirm("This is the host; playing here too will probably echo. Play anyway?")) return;
+    if (isHub && !(await uiConfirm("This is the host. Playing here too will probably echo, because the host would capture it again.", { title: "Play on the host?", ok: "Play anyway" }))) return;
     player = new SyncAudioPlayer({ id, name, onStatus: show, video: $("#hereVid") });
-    try { await player.start(); updateMedia(); } catch (e) { show({ state: "off" }); alert("Couldn't start audio: " + e); player = null; }
+    try { await player.start(); updateMedia(); } catch (e) { show({ state: "off" }); uiAlert(String(e.message || e), "Couldn't start audio"); player = null; }
   };
   $("#hereMark").onclick = () => {
     if (!player) return;
@@ -773,7 +857,7 @@ const Here = (() => {
   };
   $("#herePop").onclick = async () => {
     if (!player) return;
-    try { await player.popOut(); } catch (e) { alert("Couldn't pop out: " + (e.message || e)); }
+    try { await player.popOut(); } catch (e) { uiAlert(String(e.message || e), "Couldn't pop out"); }
   };
   // The host can name this device (phones can't tell browsers their name).
   const setName = given => {
@@ -855,12 +939,13 @@ function renderNets(h) {
   }).join("") + `</div>` + fwNote(h) + (anyOn ? `<p class="sub small" style="margin:10px 0 0">Click a card to switch that network on or off. On another device on a switched-on network, open its link and press "Play here".</p>`
     : `<p class="err" style="margin:10px 0 0">Every network is off: only this device can open SyncAudio. Click a card to switch one on.</p>`);
   box.querySelectorAll(".fwBtn").forEach(b => b.onclick = () => fixFirewall(b.dataset.act));
+  const fb = $(".fwbar", box); if (fb) fb.ontoggle = () => { fwOpen = fb.open; };
   box.querySelectorAll(".ncard").forEach(card => {
     const toggle = async () => {
       busy.set("nets", 1);
       card.classList.add("busy");
       try { renderNets(await api("/api/network", { name: card.dataset.name, on: card.dataset.on !== "true" })); }
-      catch (e) { alert("Couldn't change the network: " + e); card.classList.remove("busy"); }
+      catch (e) { uiAlert(String(e.message || e), "Couldn't change the network"); card.classList.remove("busy"); }
       finally { busy.delete("nets"); }
     };
     card.onclick = e => { if (!e.target.closest("a")) toggle(); };
@@ -868,6 +953,7 @@ function renderNets(h) {
   });
 }
 const catName = c => c === "domain" ? "a managed (domain)" : c === "public" ? "a Public" : "a Private";
+let fwOpen = false;
 function fwNote(h) {
   if (h.firewall_busy) return `<p class="small" style="margin:10px 0 0;color:var(--warn)">Waiting for you to answer the Windows prompt…</p>`;
   const blocked = h.networks.filter(n => n.enabled && n.firewall_ok === false && n.category);
@@ -880,32 +966,35 @@ function fwNote(h) {
       <span class="sub small" style="flex:1 1 300px">Other devices can't get in on ${why} yet. Windows will ask you to approve; this only lets SyncAudio in, nothing else.</span>
     </div>`;
   }
-  if (h.firewall_rules > 0) out += `<div class="row" style="margin-top:10px;justify-content:flex-start;gap:10px">
-      <button class="fwBtn" data-act="remove" type="button">Remove firewall rules</button>
-      <span class="sub small" style="flex:1 1 300px">SyncAudio has ${h.firewall_rules} rule${h.firewall_rules === 1 ? "" : "s"} in Windows Firewall. Removing them blocks other devices again (Windows asks you to approve).
-      ${h.installed ? `Uninstalling SyncAudio from Windows Settings › Apps removes them too.` : `<b>Not installed:</b> if you delete this program, remove its rules here first (deleting the file doesn't remove them).`}</span>
-    </div>`;
-  if (h.firewall_error) out += `<p class="sub small" style="margin:8px 0 0">Couldn't read Windows Firewall: ${esc(h.firewall_error)}</p>`;
-  if (!h.installed) out += `<div class="row" style="margin-top:10px;justify-content:flex-start;gap:10px">
-      <button class="fwBtn" data-act="install" type="button">Install on this PC</button>
-      <span class="sub small" style="flex:1 1 300px">Runs SyncAudio from a fixed place, starts it with Windows, adds a Start menu shortcut, and lets you uninstall it (firewall rules included) from Settings › Apps.</span>
-    </div>`;
+  // Everything else folds into one line: status chips + "Manage".
+  const rules = h.firewall_rules;
+  const fwChip = h.firewall_error ? `<span class="tag warn">firewall unreadable</span>`
+    : rules ? `<span class="tag ok">firewall: ${rules} rule${rules === 1 ? "" : "s"}</span>` : `<span class="tag">firewall: no rules</span>`;
+  const instChip = h.installed ? `<span class="tag ok">installed</span>` : `<span class="tag warn">not installed</span>`;
+  let items = "";
+  if (rules > 0) items += `<div class="fwitem"><button class="fwBtn" data-act="remove" type="button">Remove firewall rules</button>
+      <span class="sub small">Blocks other devices again (Windows asks you to approve).
+      ${h.installed ? `Uninstalling from Windows Settings › Apps removes them too.` : `If you delete this program without installing it, remove its rules here first.`}</span></div>`;
+  if (!h.installed) items += `<div class="fwitem"><button class="fwBtn" data-act="install" type="button">Install on this PC</button>
+      <span class="sub small">Runs from a fixed place, starts with Windows, adds a Start menu shortcut, and can be uninstalled (firewall rules included) from Settings › Apps.</span></div>`;
+  if (h.firewall_error) items += `<p class="sub small" style="margin:10px 0 0">Couldn't read Windows Firewall: ${esc(h.firewall_error)}</p>`;
+  out += `<details class="fwbar" ${fwOpen ? "open" : ""}><summary>${fwChip}${instChip}</summary>${items || `<p class="sub small" style="margin:10px 0 0">Nothing to manage.</p>`}</details>`;
   return out;
 }
 async function fixFirewall(action) {
   if (action === "install") {
     const r = await fetch("/api/install", { method: "POST" });
-    alert(r.ok ? "The installer opened on the host: answer its questions there. This page reconnects once the installed copy is running." : "Couldn't start the installer.");
+    uiAlert(r.ok ? "The installer opened on the host: answer its questions there. This page reconnects once the installed copy is running." : "Couldn't start the installer.", "Install SyncAudio");
     return;
   }
-  if (action === "remove" && !confirm("Remove SyncAudio's Windows Firewall rules? Other devices won't be able to connect until you allow it again.")) return;
+  if (action === "remove" && !(await uiConfirm("Other devices won't be able to connect until you allow it again. Windows will ask you to approve.", { title: "Remove firewall rules?", ok: "Remove", danger: true }))) return;
   busy.set("nets", 1);
   renderNets({ ...hostInfo, firewall_busy: true });
   try {
     const r = await fetch("/api/firewall", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
     if (!r.ok) throw new Error(await r.text());
     hostInfo = await r.json();
-  } catch (e) { alert("Firewall not changed: " + e.message); }
+  } catch (e) { uiAlert(e.message, "Firewall not changed"); }
   finally { busy.delete("nets"); renderNets(hostInfo); }
 }
 let hostInfo = null;
@@ -929,12 +1018,14 @@ function renderInUse(outputs) {
 /* ---------- diagnostics (host only): full view lives on /diag ---------- */
 async function pollDiag() {
   if (hostInfo && hostInfo.is_host && !quiet) {
-    $("#diagSec").hidden = false;
+    $("#diagBtn").hidden = false;
     try {
       const d = await api("/api/diag");
       let n = 0, heard = 0;
       for (const c of Object.values(d.counts)) for (const [k, v] of Object.entries(c)) { n += v; if (k === "heard_stutter") heard += v; }
-      $("#diagSum").textContent = n ? `${n} event${n === 1 ? "" : "s"} recorded` + (heard ? `, ${heard} stutter${heard === 1 ? "" : "s"} marked` : "") + "." : "Nothing recorded yet.";
+      $("#diagSum").textContent = n ? String(n) : "";
+      $("#diagSum").hidden = !n;
+      $("#diagBtn").title = n ? `${n} event${n === 1 ? "" : "s"} recorded` + (heard ? `, ${heard} stutter${heard === 1 ? "" : "s"} marked` : "") : "Nothing recorded yet";
     } catch {}
   }
   setTimeout(pollDiag, 5000);
@@ -984,17 +1075,20 @@ function renderControl(c) {
   // Click one to allow it / take control away again.
   const devs = c.devices || [];
   const cards = devs.map(d => {
-    const [cls, tag] = d.asking ? ["warn", "asking"] : d.allowed ? ["ok", "allowed"] : ["bad", "not allowed"];
+    // Colour = what the device can do right now under the chosen mode.
+    const [cls, tag] = c.mode === "everyone" ? ["ok", "can control"]
+      : c.mode === "listen_only" ? ["bad", "listen only"]
+      : d.asking ? ["warn", "asking"] : d.allowed ? ["ok", "allowed"] : ["bad", "not allowed"];
     const seen = d.online ? "open now" : d.last_seen ? `last seen ${sinceTxt(d.last_seen)}` : "not seen since the hub started";
     return `<div class="ncard ${cls} ${d.online ? "" : "away"}" role="switch" tabindex="0" aria-checked="${d.allowed}" data-dev="${d.id}" data-allowed="${d.allowed}"
         title="Click to ${d.allowed ? "take control away from" : "allow"} this device">
       <div class="top2"><div class="name">${esc(d.name || "A device")}</div><span class="tag ${cls}">${tag}</span></div>
       <div class="sub small">${esc([d.addr, seen].filter(Boolean).join(" · "))}</div>
-      <div class="row" style="gap:6px">${d.asking ? `<button class="deny" data-deny="${d.id}" type="button">Deny</button>` : ""}<button class="deny" data-rename="${d.id}" data-name="${esc(d.name || "")}" type="button" title="Give this device a name (phones can't tell browsers their own name)">Rename</button></div>
+      <div class="row" style="gap:6px">${d.asking ? `<button class="deny" data-deny="${d.id}" type="button">Deny</button>` : ""}<button class="deny" data-rename="${d.id}" type="button" title="Give this device a name (phones can't tell browsers their own name)">Rename</button></div>
     </div>`;
   }).join("");
   $("#ctlDevs").innerHTML = (c.mode === "approved" ? `<div class="small sub" style="margin-bottom:8px">Click a device to allow it (green) or take control away (red). Devices show up here once they open SyncAudio.</div>`
-      : `<div class="small sub" style="margin-bottom:8px">These choices apply when <b>Approved devices</b> is selected.</div>`) +
+      : `<div class="small sub" style="margin-bottom:8px">${c.mode === "everyone" ? "Every device can control right now." : "Only the host can control right now."} Clicking a card still sets whether it's approved, for when you switch to <b>Approved devices</b> (now: ${devs.filter(d => d.allowed).length} approved).</div>`) +
     (devs.length ? `<div class="nets">${cards}</div>` : `<div class="sub small">No other device has opened SyncAudio yet.</div>`);
   $("#ctlDevs").querySelectorAll(".ncard").forEach(card => {
     const toggle = async () => {
@@ -1004,7 +1098,14 @@ function renderControl(c) {
     card.onclick = e => { if (!e.target.closest("button")) toggle(); };
     const rn = $("[data-rename]", card);
     if (rn) rn.onclick = async () => {
-      const name = prompt("Name for this device (leave empty to go back to its own guess):", rn.dataset.name);
+      const d = devs.find(x => x.id === rn.dataset.rename) || {};
+      const info = [
+        ["Current name", d.name || "—"],
+        ...(d.named ? [["Its own name", d.guess || "unknown"]] : []),
+        ["IP address", d.addr || "unknown"],
+        ["Seen", d.online ? "open now" : d.last_seen ? sinceTxt(d.last_seen) : "not since the hub started"],
+      ];
+      const name = await uiPrompt(`Leave it empty to go back to its own name${d.guess ? ` (“${d.guess}”)` : ""}.`, d.name || "", { title: "Rename device", info });
       if (name === null) return;
       try { renderControl(await api("/api/control/rename", { id: rn.dataset.rename, name })); } catch { pollControl(true); }
     };

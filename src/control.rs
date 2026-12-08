@@ -96,6 +96,10 @@ pub struct ControlInfo {
 pub struct DeviceCard {
     pub id: String,
     pub name: String,
+    /// What the device calls itself (e.g. "Android phone (Edge)").
+    pub guess: String,
+    /// The host gave it a name.
+    pub named: bool,
     pub addr: String,
     pub allowed: bool,
     pub asking: bool,
@@ -255,9 +259,14 @@ impl Control {
                         .or_else(|| saved.remotes.get(k).map(|r| r.name.clone()))
                         .unwrap_or_default();
                     let addr = sn.map(|p| p.addr.clone()).or_else(|| pending.get(k).map(|p| p.addr.clone())).unwrap_or_default();
+                    let guess = sn.map(|p| p.name.clone()).filter(|n| !n.is_empty())
+                        .or_else(|| pending.get(k).map(|p| p.name.clone()))
+                        .unwrap_or_default();
                     devices.push(DeviceCard {
                         id: public_id(k),
                         name,
+                        guess,
+                        named: saved.names.contains_key(k),
                         addr,
                         allowed: saved.remotes.contains_key(k),
                         asking: pending.get(k).is_some_and(|p| now - p.since < PENDING_FOR_MS),
