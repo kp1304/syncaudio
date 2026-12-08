@@ -62,6 +62,10 @@ pub fn router(engine: Engine, hosting: Arc<Hosting>) -> Router {
         .route("/api/master-source", post(set_master_source))
         .route("/api/lane", post(set_lane))
         .route("/api/force-sync", post(set_force_sync))
+        .route("/api/align", get(align_status))
+        .route("/api/align/start", post(align_start))
+        .route("/api/align/cancel", post(align_cancel))
+        .route("/api/align/apply", post(align_apply))
         .layer(middleware::from_fn_with_state(hosting, guard))
         .with_state(app)
 }
@@ -88,6 +92,7 @@ fn needs_control(m: &axum::http::Method, path: &str) -> bool {
             path,
             "/api/source" | "/api/output" | "/api/master" | "/api/boost" | "/api/extra-boost" | "/api/limiter"
                 | "/api/quality" | "/api/master-source" | "/api/lane" | "/api/media" | "/api/force-sync"
+                | "/api/align/start" | "/api/align/cancel" | "/api/align/apply"
         )
 }
 
@@ -401,6 +406,55 @@ async fn set_output(State(e): State<Engine>, Json(r): Json<OutputReq>) -> Json<S
     Json(e.snapshot())
 }
 
+// ---------------------------------------------------------------------------
+// Automatic alignment (align.rs)
+
+#[derive(serde::Serialize)]
+struct AlignInfo {
+    #[serde(flatten)]
+    status: crate::align::AlignStatus,
+    microphones: Vec<String>,
+}
+
+async fn align_status(State(h): State<Arc<Hosting>>) -> Json<AlignInfo> {
+    let status = h.align.status.lock().clone();
+    let microphones = tokio::task::spawn_blocking(crate::align::microphones).await.unwrap_or_default();
+    Json(AlignInfo { status, microphones })
+}
+
+#[derive(Deserialize)]
+struct AlignStartReq {
+    mic: String,
+}
+
+async fn align_start(State(a): State<App>, Json(r): Json<AlignStartReq>) -> Result<StatusCode, (StatusCode, String)> {
+    a.hosting.align.start(a.engine.clone(), r.mic).map_err(|e| (StatusCode::CONFLICT, e))?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+async fn align_cancel(State(h): State<Arc<Hosting>>) -> StatusCode {
+    h.align.cancel();
+    StatusCode::NO_CONTENT
+}
+
+/// Use the suggested delays.
+async fn align_apply(State(a): State<App>) -> Result<Json<Snapshot>, (StatusCode, String)> {
+    let list: Vec<(String, f32)> = {
+        let mut st = a.hosting.align.status.lock();
+        if st.state != "done" {
+            return Err((StatusCode::CONFLICT, "nothing measured yet".into()));
+        }
+        st.state = "applied".into();
+        st.results.iter().filter_map(|r| r.proposed_ms.map(|p| (r.name.clone(), p))).collect()
+    };
+    if list.is_empty() {
+        return Err((StatusCode::CONFLICT, "no output was heard".into()));
+    }
+    a.engine.send(Cmd::SetDelays(list));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    Ok(Json(a.engine.snapshot()))
+}
+
 #[derive(Deserialize)]
 struct ForceSyncReq {
     name: String,
@@ -531,6 +585,7 @@ async fn listener_session(socket: axum::extract::ws::WebSocket, e: Engine, h: Ar
         return;
     }
     let mut packets = e.listener_connect(&id, &name);
+    let mut clicks = e.listener_clicks();
     let (mut tx, mut rx) = socket.split();
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(1000));
 
@@ -581,6 +636,17 @@ async fn listener_session(socket: axum::extract::ws::WebSocket, e: Engine, h: Ar
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                 _ => {}
             },
+            c = clicks.recv() => {
+                // Alignment chirp for this listener (see align.rs).
+                if let Ok((who, at)) = c {
+                    if who == id {
+                        let m = serde_json::json!({ "type": "click", "at": at });
+                        if tx.send(Message::Text(m.to_string().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
             _ = tick.tick() => {
                 // Network switched off on the host: hang up.
                 if !h.allows(&c.local) {

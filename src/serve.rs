@@ -91,6 +91,8 @@ pub struct Hosting {
     fw_busy: std::sync::atomic::AtomicBool,
     /// Who may control the hub besides the host.
     pub control: crate::control::Control,
+    /// Automatic speaker alignment.
+    pub align: Arc<crate::align::Aligner>,
 }
 
 impl Hosting {
@@ -107,6 +109,7 @@ impl Hosting {
             fw: Mutex::new(None),
             fw_busy: Default::default(),
             control: crate::control::Control::load(),
+            align: crate::align::Aligner::new(),
         })
     }
 

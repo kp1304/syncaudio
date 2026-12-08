@@ -1,3 +1,4 @@
+mod align;
 mod control;
 mod diag;
 mod dsp;

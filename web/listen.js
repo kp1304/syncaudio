@@ -220,6 +220,17 @@
     }
   }
 
+  /** Same chirp as the hub's align::chirp: 30 ms, 1.5 → 6 kHz, Hann window. */
+  function makeChirp(rate) {
+    const n = Math.round(0.03 * rate), dur = n / rate, out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / rate;
+      const ph = 2 * Math.PI * (1500 * t + (6000 - 1500) * t * t / (2 * dur));
+      out[i] = Math.sin(ph) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1))) * 0.5;
+    }
+    return out;
+  }
+
   class Player {
     constructor({ id, name, onStatus, video }) {
       this.keep = new KeepAlive(video, name);
@@ -400,6 +411,7 @@
       let m;
       try { m = JSON.parse(text); } catch { return; }
       if (m.type === "pong") this.onPong(m);
+      else if (m.type === "click") (this.clicks = this.clicks || []).push(m.at);
       else if (m.type === "config") {
         if (this.diag && this.cfg.net_delay_ms && m.net_delay_ms !== this.cfg.net_delay_ms)
           this.diag.log("delay_change", { was: Math.round(this.cfg.net_delay_ms), to: Math.round(m.net_delay_ms) });
@@ -590,6 +602,19 @@
       }
       this.readPos = p;
       this.gain = want;
+      // Alignment chirps (see align.rs on the hub): played exactly where the
+      // music for that hub time plays, so the microphone hears this device's
+      // real timing.
+      if (this.clicks && this.clicks.length) {
+        const sr = this.ctx.sampleRate;
+        if (!this.chirp || this.chirpRate !== sr) { this.chirp = makeChirp(sr); this.chirpRate = sr; }
+        const c = this.chirp;
+        this.clicks = this.clicks.filter(at => {
+          const s0 = Math.round((at - hub) * sr / 1000);
+          for (let j = Math.max(0, s0); j < Math.min(n, s0 + c.length); j++) { L[j] += c[j - s0]; R[j] += c[j - s0]; }
+          return s0 + c.length > n && s0 < sr * 10; // still to come (drop stale ones)
+        });
+      }
       if (starved && !this.starved) {
         this.underruns++;
         this.diag.log("dropout", { behindMs: Math.round((this.readPos - this.hi) / FRAMES_PER_MS) });

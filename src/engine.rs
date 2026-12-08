@@ -40,6 +40,8 @@ pub enum Cmd {
     SetNetwork { name: String, on: bool },
     /// Keep a far-away listener in sync with the room (see OutputSettings).
     SetForceSync { name: String, on: bool },
+    /// Set several outputs' delays at once (automatic alignment).
+    SetDelays(Vec<(String, f32)>),
 }
 
 /// Pseudo-output that mixes for all Wi-Fi listeners.
@@ -262,6 +264,23 @@ struct SharedState {
     net_active: Arc<AtomicBool>,
     /// Measured output latency of each local output (ms).
     out_latency: Mutex<HashMap<String, Shared32>>,
+    /// Alignment test chirps waiting to be played, per local output: hub
+    /// time (ms) at which the chirp is to be *rendered* (see align.rs).
+    clicks: Mutex<HashMap<String, Vec<f64>>>,
+    /// Alignment chirps for Wi-Fi listeners: (listener id, hub hear-at ms).
+    listener_clicks: tokio::sync::broadcast::Sender<(String, f64)>,
+}
+
+/// An output that automatic alignment can measure.
+#[derive(Clone, Debug)]
+pub struct AlignTarget {
+    /// Output key (device name, or `net:<id>`).
+    pub name: String,
+    pub label: String,
+    /// Wi-Fi listener id, or None for a device on the host.
+    pub listener: Option<String>,
+    /// Its current delay setting (ms).
+    pub delay_ms: f32,
 }
 
 /// The master source: the chosen one if it's on, else the first one that's on
@@ -312,6 +331,8 @@ impl Engine {
             net_delay_changed: Mutex::new(0.0),
             net_active: Arc::new(AtomicBool::new(false)),
             out_latency: Mutex::new(HashMap::new()),
+            clicks: Mutex::new(HashMap::new()),
+            listener_clicks: tokio::sync::broadcast::channel(64).0,
         });
         let (tx, rx) = channel();
         let s = sh.clone();
@@ -324,6 +345,51 @@ impl Engine {
 
     pub fn send(&self, cmd: Cmd) {
         let _ = self.tx.send(cmd);
+    }
+
+    /// Outputs alignment can measure: running devices on the host, and
+    /// Wi-Fi listeners that are playing in the room (not far away).
+    pub fn align_targets(&self) -> Vec<AlignTarget> {
+        let st = self.sh.settings.lock();
+        let status = self.sh.out_status.lock();
+        let mut out = Vec::new();
+        for (name, o) in &st.outputs {
+            if !o.enabled || name == NET_OUT {
+                continue;
+            }
+            if let Some(id) = name.strip_prefix("net:") {
+                let l = self.sh.listeners.lock();
+                if l.get(id).is_some_and(|x| x.stats.playing && !x.far) {
+                    let label = st.listener_names.get(id).cloned().filter(|n| !n.is_empty()).unwrap_or_else(|| "Wi-Fi device".into());
+                    out.push(AlignTarget { name: name.clone(), label: format!("Wi-Fi · {label}"), listener: Some(id.to_string()), delay_ms: o.delay_ms });
+                }
+            } else if status.get(name).is_some_and(|(_, _, err)| err.is_none()) {
+                out.push(AlignTarget { name: name.clone(), label: name.clone(), listener: None, delay_ms: o.delay_ms });
+            }
+        }
+        out
+    }
+
+    /// Play a test chirp on a device on the host, rendered at hub time `at`.
+    pub fn click_local(&self, name: &str, at: f64) {
+        self.sh.clicks.lock().entry(name.to_string()).or_default().push(at);
+    }
+
+    /// Ask a Wi-Fi listener to play a test chirp at hub hear-time `at`.
+    pub fn click_listener(&self, id: &str, at: f64) {
+        let _ = self.sh.listener_clicks.send((id.to_string(), at));
+    }
+
+    pub fn listener_clicks(&self) -> tokio::sync::broadcast::Receiver<(String, f64)> {
+        self.sh.listener_clicks.subscribe()
+    }
+
+    /// The hub's estimate of local output latency, which network
+    /// timestamps include (see the net thread).
+    pub fn local_latency_ms(&self) -> f32 {
+        let m = self.sh.out_latency.lock();
+        let v: Vec<f32> = m.values().map(|x| x.get()).filter(|x| *x > 0.0).collect();
+        if v.is_empty() { 20.0 } else { v.iter().sum::<f32>() / v.len() as f32 }
     }
 
     /// A Wi-Fi listener connected: register it and hand it the packet stream.
@@ -726,6 +792,13 @@ impl Worker {
                 cfg.force_sync = st.outputs.get(&name).is_some_and(|o| o.force_sync);
                 st.outputs.insert(name, cfg);
             }
+            Cmd::SetDelays(list) => {
+                for (name, d) in list {
+                    if let Some(o) = st.outputs.get_mut(&name) {
+                        o.delay_ms = d.clamp(MIN_DELAY_MS, MAX_DELAY_MS);
+                    }
+                }
+            }
             Cmd::SetForceSync { name, on } => {
                 st.outputs.entry(name).or_default().force_sync = on;
             }
@@ -1042,13 +1115,43 @@ impl Worker {
         self.sh.meters.lock().insert(name.to_string(), meters.clone());
         let limiter_on = self.sh.limiter_on.clone();
         let mut limiter = crate::dsp::Limiter::new(rate);
+        // Alignment chirps: (absolute start frame) of chirps being played.
+        let (sh, nm) = (self.sh.clone(), name.to_string());
+        let chirp = crate::align::chirp(rate);
+        let mut frame: i64 = 0;
+        let mut active: Vec<i64> = Vec::new();
         let render = move |out: &mut [f32]| {
             out.fill(0.0);
             for lane in l.lock().iter() {
                 lane.sink.render_add(out, ch as usize, rate);
             }
+            let n = (out.len() / ch as usize) as i64;
+            {
+                // New chirps: turn their hub time into a frame position once,
+                // then count frames, so callback timing jitter can't smear them.
+                let mut c = sh.clicks.lock();
+                if let Some(v) = c.get_mut(&nm) {
+                    if !v.is_empty() {
+                        let now = hub_ms();
+                        v.retain(|&t| {
+                            if t < now + n as f64 * 1000.0 / rate as f64 {
+                                active.push(frame + ((t - now) * rate as f64 / 1000.0).round() as i64);
+                                false
+                            } else {
+                                true
+                            }
+                        });
+                    }
+                }
+            }
+            if !active.is_empty() {
+                crate::align::add_chirp(out, ch as usize, frame, &active, &chirp);
+                let len = chirp.len() as i64;
+                active.retain(|&s| s + len > frame + n);
+            }
+            frame += n;
             if limiter_on.load(Ordering::Relaxed) {
-                // â‰ˆ 1 dB or more of gain reduction counts as "limiting".
+                // ≈ 1 dB or more of gain reduction counts as "limiting".
                 if limiter.process(out, ch as usize) < 0.89 {
                     meters.last_limit.store(now_ms().max(1), Ordering::Relaxed);
                 }
