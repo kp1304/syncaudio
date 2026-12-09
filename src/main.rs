@@ -1,3 +1,6 @@
+// No console window in release builds: SyncAudio lives in the tray.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod align;
 mod control;
 mod diag;
@@ -11,6 +14,7 @@ mod netif;
 mod serve;
 mod settings;
 mod sink;
+mod tray;
 mod web;
 
 #[tokio::main]
@@ -31,19 +35,20 @@ async fn main() -> anyhow::Result<()> {
         return install::uninstall(quiet);
     }
 
+    // Already running: just open its page instead of starting a second copy.
+    if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), std::time::Duration::from_millis(500)).is_ok() {
+        tray::open_page(port);
+        return Ok(());
+    }
+
     let engine = engine::Engine::start(settings::Settings::load());
     let hosting = serve::Hosting::new(engine.clone(), port);
     let app = web::router(engine, hosting.clone());
 
-    println!("SyncAudio is running on {}.", hosting.name);
-    println!("  On this device:  http://localhost:{port}");
-    println!("  Other devices: open the page above and see \"Networks\" for the links.");
-    println!("Close this window to stop.");
-
+    println!("SyncAudio is running on {}: http://localhost:{port}", hosting.name);
+    tray::start(port);
     if open_browser {
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", &format!("http://localhost:{port}")])
-            .spawn();
+        tray::open_page(port);
     }
 
     hosting.run(app).await?;

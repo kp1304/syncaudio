@@ -21,11 +21,14 @@ pub struct OutputSettings {
     /// Wi-Fi listeners only: keep it in sync with the room even when it's
     /// far away (everyone then waits for it, possibly several seconds).
     pub force_sync: bool,
+    /// Its own lag (ms) as measured by automatic alignment (Bluetooth,
+    /// TVs… are slow). See `auto_align`.
+    pub measured_ms: Option<f32>,
 }
 
 impl Default for OutputSettings {
     fn default() -> Self {
-        Self { enabled: false, volume: 1.0, muted: false, delay_ms: 0.0, extra: BTreeMap::new(), force_sync: false }
+        Self { enabled: false, volume: 1.0, muted: false, delay_ms: 0.0, extra: BTreeMap::new(), force_sync: false, measured_ms: None }
     }
 }
 
@@ -137,6 +140,9 @@ pub struct Settings {
     /// Networks the user switched on/off, by connection name. Missing =
     /// default (physical connections on, virtual ones like VPNs off).
     pub networks: BTreeMap<String, bool>,
+    /// Use the measured lags: outputs wait for the slowest one that's
+    /// connected right now, and go back to normal when it's gone.
+    pub auto_align: bool,
 }
 
 impl Default for Settings {
@@ -153,6 +159,7 @@ impl Default for Settings {
             high_quality: true,
             listener_names: BTreeMap::new(),
             networks: BTreeMap::new(),
+            auto_align: true,
         }
     }
 }

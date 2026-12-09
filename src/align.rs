@@ -29,11 +29,14 @@ use std::time::Duration;
 pub const CHIRP_MS: f64 = 30.0;
 const F0: f64 = 1500.0;
 const F1: f64 = 6000.0;
-const LEVEL: f32 = 0.5;
-/// Chirps per output (the median is used).
-const TRIES: usize = 3;
+const LEVEL: f32 = 0.8;
+/// Chirps per output. Headphones reach a room microphone only faintly, so
+/// several chirps get lost; the ones that agree are used.
+const TRIES: usize = 5;
+/// Heard chirps must agree this closely (ms) to count as one measurement.
+const AGREE_MS: f32 = 30.0;
 /// A chirp must stand out this much above the rest of the listening window.
-const MIN_CLARITY: f32 = 6.0;
+const MIN_CLARITY: f32 = 12.0;
 
 /// The chirp at `rate` samples per second (mono).
 pub fn chirp(rate: u32) -> Vec<f32> {
@@ -67,7 +70,13 @@ pub fn add_chirp(out: &mut [f32], channels: usize, frame: i64, starts: &[i64], c
 
 /// Find the chirp in `rec` (mono, `rate`): the sample index where it starts,
 /// and how clearly it stands out (peak over median), or None if not heard.
+#[cfg(test)]
 pub fn detect(rec: &[f32], rate: u32) -> Option<(usize, f32)> {
+    locate(rec, rate).filter(|&(_, c)| c >= MIN_CLARITY)
+}
+
+/// Best match for the chirp in `rec`, however weak: (start, clarity).
+pub fn locate(rec: &[f32], rate: u32) -> Option<(usize, f32)> {
     let tpl = chirp(rate);
     if rec.len() < tpl.len() * 2 {
         return None;
@@ -89,9 +98,6 @@ pub fn detect(rec: &[f32], rate: u32) -> Option<(usize, f32)> {
     sorted.sort_by(|a, b| a.total_cmp(b));
     let median = sorted[sorted.len() / 2].max(1e-9);
     let clarity = max / median;
-    if clarity < MIN_CLARITY {
-        return None;
-    }
     // The direct sound comes first; echoes come later and may be louder in
     // a small room, so take the first strong peak.
     let first = corr.iter().position(|&c| c >= max * 0.6)?;
@@ -100,6 +106,33 @@ pub fn detect(rec: &[f32], rate: u32) -> Option<(usize, f32)> {
     let end = (first + (rate as usize / 500).max(1)).min(corr.len());
     let at = (first..end).max_by(|&a, &b| corr[a].total_cmp(&corr[b])).unwrap_or(first);
     Some((at, clarity))
+}
+
+/// Automatic delays from saved lags: every connected output with a measured
+/// lag waits for the slowest of them. `active` = (output, measured lag) for
+/// outputs playing right now; returns the extra delay for each.
+pub fn auto_delays(active: &[(String, f32)]) -> std::collections::HashMap<String, f32> {
+    let slowest = active.iter().map(|(_, l)| *l).fold(f32::MIN, f32::max);
+    active.iter().map(|(n, l)| (n.clone(), ((slowest - l) / 5.0).round() * 5.0)).collect()
+}
+
+/// The measurement: the largest group of chirp timings within AGREE_MS of
+/// each other (at least two), and its median. A stray match on room noise
+/// then can't spoil the chirps that were really heard.
+pub fn agree(found: &mut [f32]) -> (Option<f32>, usize) {
+    found.sort_by(|a, b| a.total_cmp(b));
+    let mut best = (0, 0); // (start, len)
+    for i in 0..found.len() {
+        let n = found[i..].iter().take_while(|&&x| x - found[i] <= AGREE_MS).count();
+        if n > best.1 {
+            best = (i, n);
+        }
+    }
+    if best.1 < 2 {
+        return (None, best.1.min(found.len()));
+    }
+    let g = &found[best.0..best.0 + best.1];
+    (Some(g[g.len() / 2]), best.1)
 }
 
 /// Suggested delays: every output gets `delay + lateness` equal, with the
@@ -130,10 +163,16 @@ pub struct AlignResult {
     pub label: String,
     /// Chirps heard out of TRIES.
     pub heard: usize,
+    pub tries: usize,
     /// Extra lateness (ms): what the microphone measured beyond the schedule.
     pub late_ms: Option<f32>,
     pub delay_ms: f32,
     pub proposed_ms: Option<f32>,
+    /// Loudest sound the microphone picked up while listening (dBFS), and
+    /// how clearly the best match stood out (needs MIN_CLARITY): shown when
+    /// an output wasn't heard, to tell "too quiet" from "too noisy".
+    pub mic_db: Option<f32>,
+    pub clarity: Option<f32>,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -152,17 +191,32 @@ pub struct AlignStatus {
 struct Recorder {
     rate: u32,
     samples: Vec<f32>,
-    /// Hub time of sample 0 (the earliest estimate wins: callbacks only ever
-    /// run late, never early).
-    t0: f64,
+    /// (samples recorded so far, hub time) at every callback.
+    marks: Vec<(usize, f64)>,
 }
 
 impl Recorder {
+    /// Hub time of sample 0, judged from the callbacks around `at`.
+    ///
+    /// Each callback says "these samples ended about now", and callbacks
+    /// only ever run late, so the earliest such estimate is the best. Only
+    /// nearby callbacks count: microphones often deliver a burst of
+    /// buffered sound when they start (which would pin the timeline too
+    /// early), and their clock drifts a little from the PC's.
+    fn t0_near(&self, at: f64) -> f64 {
+        let est = |&(n, t): &(usize, f64)| t - n as f64 * 1000.0 / self.rate as f64;
+        let near = self.marks.iter().filter(|(_, t)| (at - 1500.0..=at + 2500.0).contains(t)).map(est).fold(f64::INFINITY, f64::min);
+        if near.is_finite() { near } else { self.marks.iter().map(est).fold(f64::INFINITY, f64::min) }
+    }
+
     fn slice(&self, from_ms: f64, to_ms: f64) -> (Vec<f32>, f64) {
-        let ms = |i: usize| self.t0 + i as f64 * 1000.0 / self.rate as f64;
-        let idx = |t: f64| (((t - self.t0) * self.rate as f64 / 1000.0).max(0.0) as usize).min(self.samples.len());
+        let t0 = self.t0_near(from_ms);
+        if !t0.is_finite() {
+            return (Vec::new(), from_ms);
+        }
+        let idx = |t: f64| (((t - t0) * self.rate as f64 / 1000.0).max(0.0) as usize).min(self.samples.len());
         let (a, b) = (idx(from_ms), idx(to_ms));
-        (self.samples[a..b].to_vec(), ms(a))
+        (self.samples[a..b].to_vec(), t0 + a as f64 * 1000.0 / self.rate as f64)
     }
 }
 
@@ -228,7 +282,7 @@ impl Aligner {
             st.steps = targets.len() * TRIES;
             st.results = targets
                 .iter()
-                .map(|t| AlignResult { name: t.name.clone(), label: t.label.clone(), delay_ms: t.delay_ms, ..Default::default() })
+                .map(|t| AlignResult { name: t.name.clone(), label: t.label.clone(), delay_ms: t.delay_ms, tries: TRIES, ..Default::default() })
                 .collect();
         }
         // Pause whatever the host is playing, so the chirps are easy to hear.
@@ -236,7 +290,7 @@ impl Aligner {
         for id in &paused {
             let _ = crate::media::action(crate::media::Action::Pause, Some(id));
         }
-        let rec = Arc::new(Mutex::new(Recorder { rate: 48_000, samples: Vec::new(), t0: f64::INFINITY }));
+        let rec = Arc::new(Mutex::new(Recorder { rate: 48_000, samples: Vec::new(), marks: Vec::new() }));
         let stream = open_mic(mic, rec.clone());
         let result = match stream {
             Err(e) => Err(e),
@@ -278,7 +332,7 @@ impl Aligner {
                     }
                 };
                 // Bluetooth and TVs can add a few hundred ms: listen long enough.
-                let (from, to) = (due - 150.0, due + 900.0);
+                let (from, to) = (due - 300.0, due + 1200.0);
                 while hub_ms() < to + 50.0 {
                     std::thread::sleep(Duration::from_millis(20));
                 }
@@ -287,18 +341,35 @@ impl Aligner {
                     let (s, t0) = r.slice(from, to);
                     (s, t0, r.rate)
                 };
-                if let Some((i, _)) = detect(&seg, rate) {
+                let peak = seg.iter().fold(0f32, |m, x| m.max(x.abs()));
+                let db = 20.0 * peak.max(1e-6).log10();
+                let best = locate(&seg, rate);
+                {
+                    let mut st = self.status.lock();
+                    let res = &mut st.results[ti];
+                    res.mic_db = Some(res.mic_db.map_or(db, |d| d.max(db)).round());
+                    if let Some((_, c)) = best {
+                        res.clarity = Some(res.clarity.map_or(c, |x| x.max(c)));
+                    }
+                }
+                let late = best.map(|(i, _)| (seg_t0 + i as f64 * 1000.0 / rate as f64 - r - delay).round());
+                crate::diag::log("hub", "align_try", serde_json::json!({
+                    "output": t.name, "samples": seg.len(), "micDb": db.round(),
+                    "clarity": best.map(|b| (b.1 * 10.0).round() / 10.0), "lateMs": late,
+                }));
+                // A match at the very edge of the window is a chirp cut in
+                // half, not a reliable time.
+                let edge = (rate as usize) / 200; // 5 ms
+                if let Some((i, _)) = best.filter(|&(i, c)| c >= MIN_CLARITY && i > edge) {
                     let heard_at = seg_t0 + i as f64 * 1000.0 / rate as f64;
                     found.push((heard_at - r - delay) as f32);
                 }
                 std::thread::sleep(Duration::from_millis(250));
             }
-            found.sort_by(|a, b| a.total_cmp(b));
-            // Need at least two of three, and they must agree.
-            let l = if found.len() >= 2 && found[found.len() - 1] - found[0] < 40.0 { Some(found[found.len() / 2]) } else { None };
+            let (l, agreeing) = agree(&mut found);
             late.push(l);
             let mut st = self.status.lock();
-            st.results[ti].heard = found.len();
+            st.results[ti].heard = agreeing;
             st.results[ti].late_ms = l.map(|v| v.round());
         }
         let measured: Vec<(f32, Option<f32>)> = targets.iter().zip(&late).map(|(t, l)| (t.delay_ms, *l)).collect();
@@ -335,10 +406,8 @@ fn open_mic(name: &str, rec: Arc<Mutex<Recorder>>) -> Result<cpal::Stream, Strin
         r.samples.extend(data.chunks(ch).map(|f| f.iter().sum::<f32>() / ch as f32));
         // This callback's last sample was captured about now (plus a fixed
         // microphone latency, which cancels out).
-        let t0 = now - r.samples.len() as f64 * 1000.0 / rate as f64;
-        if t0 < r.t0 {
-            r.t0 = t0;
-        }
+        let n = r.samples.len();
+        r.marks.push((n, now));
     };
     let err = |e| eprintln!("microphone error: {e}");
     let stream = match cfg.sample_format() {
@@ -414,6 +483,29 @@ mod tests {
             parts.extend(blk);
         }
         assert_eq!(&parts[..whole.len()], &whole[..]);
+    }
+
+    #[test]
+    fn others_follow_the_headphones_and_come_back() {
+        let hp = ("Headphones".to_string(), 187.0);
+        let mac = ("net:mac".to_string(), 42.0);
+        let mon = ("Monitor".to_string(), 20.0);
+        // Headphones connected: everyone waits for them.
+        let d = auto_delays(&[hp.clone(), mac.clone(), mon.clone()]);
+        assert_eq!((d["Headphones"], d["net:mac"], d["Monitor"]), (0.0, 145.0, 165.0));
+        // Headphones gone: back to lining up with each other only.
+        let d = auto_delays(&[mac, mon]);
+        assert_eq!((d["net:mac"], d["Monitor"]), (0.0, 20.0));
+    }
+
+    #[test]
+    fn stray_matches_dont_spoil_the_real_ones() {
+        // Your headphones, run 3: two noise matches, one real; plus two more real.
+        assert_eq!(agree(&mut [-296.0, 187.0, -297.0, 190.0, 186.0]), (Some(187.0), 3));
+        // Noise only: nothing agrees.
+        assert_eq!(agree(&mut [494.0, -280.0, 869.0]).0, None);
+        // A single heard chirp isn't enough.
+        assert_eq!(agree(&mut [187.0]).0, None);
     }
 
     #[test]

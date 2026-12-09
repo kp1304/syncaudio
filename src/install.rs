@@ -70,10 +70,12 @@ mod imp {
     const NO_WINDOW: u32 = 0x0800_0000;
 
     fn ask(text: &str, yes_no: bool) -> bool {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO};
         let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
         let (t, c) = (w(text), w("SyncAudio"));
-        let flags = if yes_no { MB_YESNO | MB_ICONQUESTION } else { MB_OK | MB_ICONINFORMATION };
+        // On top and in front: it's started from the web page, so it would
+        // otherwise open behind the browser.
+        let flags = MB_TOPMOST | MB_SETFOREGROUND | if yes_no { MB_YESNO | MB_ICONQUESTION } else { MB_OK | MB_ICONINFORMATION };
         unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), flags) == IDYES }
     }
 

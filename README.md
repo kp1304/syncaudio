@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo-256.png" width="128" alt="SyncAudio logo"></p>
+
 # SyncAudio
 
 Play your Windows PC's sound on several outputs at once (speakers, monitors,
@@ -111,3 +113,24 @@ Settings are saved next to the program in `settings.json` (audio) and
   `web/vendor/opus-decoder.LICENSE.txt`)
 
 Not yet supported: hosts other than Windows; native phone apps.
+
+## Support SyncAudio
+
+SyncAudio is free and open source, and will stay that way. If it makes your
+music sound better, you can support its development:
+
+- GitHub Sponsors: *(link coming soon)*
+- Ko-fi: https://ko-fi.com/dejunkyp
+
+Donations are a thank-you, not a purchase: every feature is free for everyone.
+Supporters who want to be named are listed below.
+
+**Supporters:** *be the first!*
+
+## License
+
+SyncAudio is made by dejunkyp and released under the
+[GNU General Public License v3.0 or later](LICENSE). You may use, study, share
+and change it; if you share a changed version, it must stay open source under
+the same license. The libraries it uses are under permissive licenses (MIT,
+Apache-2.0, BSD and similar), all compatible with the GPL.

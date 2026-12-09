@@ -51,6 +51,8 @@ pub fn router(engine: Engine, hosting: Arc<Hosting>) -> Router {
         .route("/api/levels", get(levels))
         .route("/ws/listen", get(listen_ws))
         .route("/listen.js", get(listen_js))
+        .route("/favicon.svg", get(|| async { ([(axum::http::header::CONTENT_TYPE, "image/svg+xml")], include_str!("../web/favicon.svg")) }))
+        .route("/icon-180.png", get(|| async { ([(axum::http::header::CONTENT_TYPE, "image/png")], include_bytes!("../web/icon-180.png").as_slice()) }))
         .route("/vendor/opus-decoder.min.js", get(opus_js))
         .route("/api/source", post(set_source))
         .route("/api/output", post(set_output))
@@ -66,6 +68,8 @@ pub fn router(engine: Engine, hosting: Arc<Hosting>) -> Router {
         .route("/api/align/start", post(align_start))
         .route("/api/align/cancel", post(align_cancel))
         .route("/api/align/apply", post(align_apply))
+        .route("/api/align/auto", post(align_auto))
+        .route("/api/align/forget", post(align_forget))
         .layer(middleware::from_fn_with_state(hosting, guard))
         .with_state(app)
 }
@@ -92,7 +96,7 @@ fn needs_control(m: &axum::http::Method, path: &str) -> bool {
             path,
             "/api/source" | "/api/output" | "/api/master" | "/api/boost" | "/api/extra-boost" | "/api/limiter"
                 | "/api/quality" | "/api/master-source" | "/api/lane" | "/api/media" | "/api/force-sync"
-                | "/api/align/start" | "/api/align/cancel" | "/api/align/apply"
+                | "/api/align/start" | "/api/align/cancel" | "/api/align/apply" | "/api/align/auto" | "/api/align/forget"
         )
 }
 
@@ -437,7 +441,26 @@ async fn align_cancel(State(h): State<Arc<Hosting>>) -> StatusCode {
     StatusCode::NO_CONTENT
 }
 
-/// Use the suggested delays.
+/// Switch automatic delays from measured lags on or off.
+async fn align_auto(State(a): State<App>, Json(r): Json<OnReq>) -> Json<Snapshot> {
+    a.engine.send(Cmd::SetAutoAlign(r.on));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    Json(a.engine.snapshot())
+}
+
+#[derive(Deserialize)]
+struct NameReq {
+    name: String,
+}
+
+async fn align_forget(State(a): State<App>, Json(r): Json<NameReq>) -> Json<Snapshot> {
+    a.engine.send(Cmd::ForgetMeasured(r.name));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    Json(a.engine.snapshot())
+}
+
+/// Save the measured lags: from now on outputs line up with each other
+/// automatically, whichever of them are connected.
 async fn align_apply(State(a): State<App>) -> Result<Json<Snapshot>, (StatusCode, String)> {
     let list: Vec<(String, f32)> = {
         let mut st = a.hosting.align.status.lock();
@@ -445,12 +468,12 @@ async fn align_apply(State(a): State<App>) -> Result<Json<Snapshot>, (StatusCode
             return Err((StatusCode::CONFLICT, "nothing measured yet".into()));
         }
         st.state = "applied".into();
-        st.results.iter().filter_map(|r| r.proposed_ms.map(|p| (r.name.clone(), p))).collect()
+        st.results.iter().filter_map(|r| r.late_ms.map(|l| (r.name.clone(), l))).collect()
     };
     if list.is_empty() {
         return Err((StatusCode::CONFLICT, "no output was heard".into()));
     }
-    a.engine.send(Cmd::SetDelays(list));
+    a.engine.send(Cmd::SetMeasured(list));
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     Ok(Json(a.engine.snapshot()))
 }

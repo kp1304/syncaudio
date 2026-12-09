@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" font-family="Segoe UI, system-ui, sans-serif">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6d93ff"/><stop offset="1" stop-color="#3b6ef5"/>
+    </linearGradient>
+    <!-- Speaker facing right; origin at the back of the box -->
+    <path id="cone" d="M0 -10 H12 L30 -26 V26 L12 10 H0 Z" fill="#fff" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+    <g id="waves" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round">
+      <path d="M42 -12 a18 18 0 0 1 0 24"/>
+      <path d="M54 -24 a34 34 0 0 1 0 48"/>
+    </g>
+  </defs>
+  <rect width="960" height="360" fill="#111317"/>
+
+  <!-- A1: the infinity runs straight out of both speakers' backs -->
+  <g transform="translate(80,60)">
+    <rect width="200" height="200" rx="44" fill="url(#g)"/>
+    <path d="M58 100 C66 100 72 88 84 88 C96 88 96 112 100 100 C104 88 104 112 116 112 C128 112 134 100 142 100"
+          fill="none" stroke="none"/>
+    <g transform="translate(100,100) scale(.8) translate(-100,-100)">
+    <!-- infinity whose outer ends are the speaker backs -->
+    <path d="M100 100 C92 86 74 84 64 92 M100 100 C92 114 74 116 64 108 M100 100 C108 86 126 84 136 92 M100 100 C108 114 126 116 136 108"
+          fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+    <g transform="translate(64,100) scale(-1,1)"><use href="#cone"/><use href="#waves"/></g>
+    <g transform="translate(136,100)"><use href="#cone"/><use href="#waves"/></g>
+    </g>
+    <text x="100" y="250" fill="#eceef2" font-size="22" text-anchor="middle">A1 · Infinity joins them</text>
+  </g>
+
+  <!-- A2: infinity above, each loop drops a line into its speaker -->
+  <g transform="translate(380,60)">
+    <rect width="200" height="200" rx="44" fill="url(#g)"/>
+    <path d="M100 66 C91 53 73 53 73 66 C73 79 91 79 100 66 C109 53 127 53 127 66 C127 79 109 79 100 66 Z"
+          fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round"/>
+    <g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">
+      <path d="M73 66 C64 66 72 112 82 124"/>
+      <path d="M127 66 C136 66 128 112 118 124"/>
+    </g>
+    <g transform="translate(82,130) scale(-1,1)"><use href="#cone"/><use href="#waves"/></g>
+    <g transform="translate(118,130)"><use href="#cone"/><use href="#waves"/></g>
+    <text x="100" y="250" fill="#eceef2" font-size="22" text-anchor="middle">A2 · Linked from above</text>
+  </g>
+
+  <!-- A3: one continuous line: infinity in the middle, ends become the speaker boxes -->
+  <g transform="translate(680,60)">
+    <rect width="200" height="200" rx="44" fill="url(#g)"/>
+    <path d="M100 100 C110 84 132 84 132 100 C132 116 110 116 100 100 C90 84 68 84 68 100 C68 116 90 116 100 100 Z"
+          fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round"/>
+    <rect x="58" y="90" width="12" height="20" fill="#fff"/>
+    <rect x="130" y="90" width="12" height="20" fill="#fff"/>
+    <g transform="translate(58,100) scale(-1,1)"><path d="M0 -10 L18 -26 V26 L0 10 Z" fill="#fff" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+      <g fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"><path d="M30 -12 a18 18 0 0 1 0 24"/></g></g>
+    <g transform="translate(142,100)"><path d="M0 -10 L18 -26 V26 L0 10 Z" fill="#fff" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
+      <g fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"><path d="M30 -12 a18 18 0 0 1 0 24"/></g></g>
+    <text x="100" y="250" fill="#eceef2" font-size="22" text-anchor="middle">A3 · One shape</text>
+  </g>
+</svg>

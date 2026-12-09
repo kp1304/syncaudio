@@ -226,7 +226,7 @@
     for (let i = 0; i < n; i++) {
       const t = i / rate;
       const ph = 2 * Math.PI * (1500 * t + (6000 - 1500) * t * t / (2 * dur));
-      out[i] = Math.sin(ph) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1))) * 0.5;
+      out[i] = Math.sin(ph) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1))) * 0.8;
     }
     return out;
   }

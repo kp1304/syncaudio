@@ -40,8 +40,12 @@ pub enum Cmd {
     SetNetwork { name: String, on: bool },
     /// Keep a far-away listener in sync with the room (see OutputSettings).
     SetForceSync { name: String, on: bool },
-    /// Set several outputs' delays at once (automatic alignment).
-    SetDelays(Vec<(String, f32)>),
+    /// Save measured lags (automatic alignment); their outputs' own delay
+    /// goes back to 0, since the lags now line them up.
+    SetMeasured(Vec<(String, f32)>),
+    SetAutoAlign(bool),
+    /// Forget an output's measured lag.
+    ForgetMeasured(String),
 }
 
 /// Pseudo-output that mixes for all Wi-Fi listeners.
@@ -175,6 +179,9 @@ pub struct OutputInfo {
     pub volume: f32,
     pub muted: bool,
     pub delay_ms: f32,
+    /// Measured lag (automatic alignment) and the delay it adds right now.
+    pub measured_ms: Option<f32>,
+    pub auto_delay_ms: f32,
     pub running: bool,
     pub error: Option<String>,
     pub sample_rate: u32,
@@ -202,6 +209,8 @@ pub struct Snapshot {
     /// Key of the master source, if any source is on.
     pub master_source: Option<String>,
     /// Extra delay added to everything so no source has to play "early".
+    /// Measured lags are in use (see Settings::auto_align).
+    pub auto_align: bool,
     pub global_offset_ms: f32,
     pub sources: Vec<SourceInfo>,
     pub outputs: Vec<OutputInfo>,
@@ -267,6 +276,8 @@ struct SharedState {
     /// Alignment test chirps waiting to be played, per local output: hub
     /// time (ms) at which the chirp is to be *rendered* (see align.rs).
     clicks: Mutex<HashMap<String, Vec<f64>>>,
+    /// Extra delay per output from saved measured lags (see align::auto_delays).
+    auto_extra: Mutex<HashMap<String, f32>>,
     /// Alignment chirps for Wi-Fi listeners: (listener id, hub hear-at ms).
     listener_clicks: tokio::sync::broadcast::Sender<(String, f64)>,
 }
@@ -332,6 +343,7 @@ impl Engine {
             net_active: Arc::new(AtomicBool::new(false)),
             out_latency: Mutex::new(HashMap::new()),
             clicks: Mutex::new(HashMap::new()),
+            auto_extra: Mutex::new(HashMap::new()),
             listener_clicks: tokio::sync::broadcast::channel(64).0,
         });
         let (tx, rx) = channel();
@@ -512,6 +524,7 @@ impl Engine {
             volume: cfg.volume,
             muted: cfg.muted,
             delay_ms: cfg.delay_ms
+                + self.sh.auto_extra.lock().get(&listener_key(id)).copied().unwrap_or(0.0)
                 + if cfg.force_sync { 0.0 } else { self.sh.listeners.lock().get(id).filter(|l| l.far).map_or(0.0, |l| l.far_ms) },
             net_delay_ms: self.sh.net_delay.get(),
             name: st.listener_names.get(id).cloned().unwrap_or_default(),
@@ -534,6 +547,7 @@ impl Engine {
         let meters = sh.meters.lock().clone();
         let out_status = sh.out_status.lock().clone();
         let lanes = sh.out_lanes.lock().clone();
+        let auto = sh.auto_extra.lock().clone();
         let captured = sh.captured.lock().clone();
 
         let mut keys: Vec<(String, &'static str, String, bool)> = vec![(
@@ -616,6 +630,8 @@ impl Engine {
                     volume: cfg.volume,
                     muted: cfg.muted,
                     delay_ms: cfg.delay_ms,
+                    measured_ms: cfg.measured_ms,
+                    auto_delay_ms: auto.get(name).copied().unwrap_or(0.0),
                     running: l.is_some(),
                     error: if cfg.enabled { err } else { None },
                     sample_rate: rate,
@@ -643,6 +659,7 @@ impl Engine {
         for (id, l) in listeners {
             let key = listener_key(&id);
             let cfg = settings.outputs.get(&key).cloned().unwrap_or_default();
+            let auto_here = auto.get(&key).copied().unwrap_or(0.0);
             let label = settings.listener_names.get(&id).cloned().filter(|n| !n.is_empty()).unwrap_or_else(|| "Unnamed device".into());
             outputs.push(OutputInfo {
                 name: key,
@@ -665,6 +682,8 @@ impl Engine {
                 volume: cfg.volume,
                 muted: cfg.muted,
                 delay_ms: cfg.delay_ms,
+                measured_ms: cfg.measured_ms,
+                auto_delay_ms: auto_here,
                 running: net_running && cfg.enabled,
                 error: None,
                 sample_rate: crate::net::NET_RATE,
@@ -683,6 +702,7 @@ impl Engine {
             net_delay_ms: sh.net_delay.get(),
             net_active: sh.net_active.load(Ordering::Relaxed),
             master_source: master,
+            auto_align: settings.auto_align,
             global_offset_ms: sh.global_offset.get(),
             sources,
             outputs,
@@ -757,6 +777,7 @@ impl Worker {
     fn run(mut self, rx: Receiver<Cmd>) {
         loop {
             self.reconcile();
+            self.update_auto_align();
             match rx.recv_timeout(Duration::from_secs(2)) {
                 Ok(cmd) => {
                     self.apply(cmd);
@@ -792,11 +813,18 @@ impl Worker {
                 cfg.force_sync = st.outputs.get(&name).is_some_and(|o| o.force_sync);
                 st.outputs.insert(name, cfg);
             }
-            Cmd::SetDelays(list) => {
-                for (name, d) in list {
-                    if let Some(o) = st.outputs.get_mut(&name) {
-                        o.delay_ms = d.clamp(MIN_DELAY_MS, MAX_DELAY_MS);
-                    }
+            Cmd::SetMeasured(list) => {
+                for (name, lag) in list {
+                    let o = st.outputs.entry(name).or_default();
+                    o.measured_ms = Some(lag);
+                    o.delay_ms = 0.0;
+                }
+                st.auto_align = true;
+            }
+            Cmd::SetAutoAlign(on) => st.auto_align = on,
+            Cmd::ForgetMeasured(name) => {
+                if let Some(o) = st.outputs.get_mut(&name) {
+                    o.measured_ms = None;
                 }
             }
             Cmd::SetForceSync { name, on } => {
@@ -889,8 +917,36 @@ impl Worker {
             for l in out.lanes.lock().iter() {
                 let rel = cfg.lane(&l.key, &master);
                 l.gain.set(rel.volume);
-                l.delay.set(cfg.delay_ms + rel.delay_ms + offset + wait);
+                let auto = self.sh.auto_extra.lock().get(name).copied().unwrap_or(0.0);
+                l.delay.set(cfg.delay_ms + auto + rel.delay_ms + offset + wait);
             }
+        }
+    }
+
+    /// Recompute the automatic delays from which measured outputs are
+    /// playing right now; apply them if they changed.
+    fn update_auto_align(&self) {
+        let st = self.sh.settings.lock().clone();
+        let mut active: Vec<(String, f32)> = Vec::new();
+        if st.auto_align {
+            let listeners = self.sh.listeners.lock();
+            for (name, o) in &st.outputs {
+                let Some(m) = o.measured_ms.filter(|_| o.enabled) else { continue };
+                let on = match name.strip_prefix("net:") {
+                    Some(id) => listeners.get(id).is_some_and(|l| l.stats.playing && (!l.far || o.force_sync)),
+                    None => self.outputs.get(name).is_some_and(|r| !r.failed.load(Ordering::Relaxed)),
+                };
+                if on {
+                    active.push((name.clone(), m));
+                }
+            }
+        }
+        let new = crate::align::auto_delays(&active);
+        let changed = *self.sh.auto_extra.lock() != new;
+        if changed {
+            crate::diag::log("hub", "auto_align", serde_json::json!({ "delays": &new }));
+            *self.sh.auto_extra.lock() = new;
+            self.update_lanes(&st);
         }
     }
 

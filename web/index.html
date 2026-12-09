@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
 <title>SyncAudio</title>
 <style>
   :root {
@@ -58,6 +60,8 @@
   .panel.dragging { opacity: .4; }
   .dash.arranging > .col { outline: 1px dashed var(--line); outline-offset: 4px; border-radius: 14px; }
   .dropmark { height: 4px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  #supportLink { color: #f472b6; text-decoration: none; }
+  #supportLink:hover { text-decoration: underline; }
   .linkbtn { border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; cursor: pointer; padding: 0 4px; }
   .cta { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600;
          box-shadow: 0 0 0 1px var(--accent), 0 0 14px 2px color-mix(in srgb, var(--accent) 50%, transparent); }
@@ -151,17 +155,17 @@
   #sources .card { padding: 10px 16px; }
   /* Sources in use get full width; unused ones shrink to small dark cards
      underneath (click one to switch it on). */
-  #sources { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  #sources { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
   #sources .card:not(.off) { grid-column: 1 / -1; }
   #sources .card.off { opacity: .5; filter: grayscale(1); background: var(--bg); cursor: pointer; transition: opacity .2s; }
   #sources .card.off:hover { opacity: .8; }
   #sources .card.off .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Outputs that are off shrink the same way. */
-  #outputs { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  #outputs { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
   #outputs > .card:not(.off) { grid-column: 1 / -1; }
   #outputs > .card.off { padding: 10px 16px; opacity: .5; filter: grayscale(1); background: var(--bg); cursor: pointer; transition: opacity .2s; }
   #outputs > .card.off:hover { opacity: .8; }
-  #outputs > .card.off > :not(.row:first-child) { display: none; }
+  #outputs > .card.off > :not(.dev) { display: none; }
   #outputs > .card.off .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
   .badge { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
            background: var(--accent); color: #fff; letter-spacing: .05em; margin-right: 4px; }
@@ -170,6 +174,39 @@
   .extra { margin-top: 8px; }
   .extra .src { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
   .kind { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+
+  /* Device cards: icon, name, what it is; the glow shows its state (no
+     switch): green = playing/capturing, yellow = needs a look, red = problem.
+     Click a dark card to switch it on; the power button switches it off. */
+  /* "hidden" always wins over display rules like .row { display: flex }. */
+  [hidden] { display: none !important; }
+  .dev { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .dicon { position: relative; flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center;
+           background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .dicon svg { width: 24px; height: 24px; }
+  .dicon .bdg { position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+                background: var(--card); border: 1px solid var(--line); color: var(--accent); }
+  .dicon .bdg svg { width: 12px; height: 12px; }
+  .dicon .bdg.bt { color: #2f7bff; }
+  .dtext { flex: 1; min-width: 0; }
+  .dtext .name { display: block; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dtext .what { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dtext .lag { font-size: 12px; color: var(--accent); }
+  .dtext .lag:empty { display: none; }
+  .dtext .lag a { color: var(--muted); margin-left: 6px; cursor: pointer; }
+  .autobar { display: flex; gap: 10px; align-items: center; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px;
+             border: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .pwr { flex: none; width: 30px; height: 30px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+  .pwr:hover { color: var(--bad); border-color: var(--bad); }
+  .pwr svg { width: 15px; height: 15px; }
+  .card.off .pwr, .card.off .det { display: none; }
+  .card.dcard { transition: box-shadow .25s, border-color .25s, opacity .2s; }
+  .card.dcard.g-ok { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok), 0 0 14px 1px color-mix(in srgb, var(--ok) 35%, transparent); }
+  .card.dcard.g-warn { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn), 0 0 14px 1px color-mix(in srgb, var(--warn) 30%, transparent); }
+  .card.dcard.g-bad { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad), 0 0 14px 1px color-mix(in srgb, var(--bad) 35%, transparent); }
+  .card.dcard .tag.st:empty { display: none; }
+  .det { font-size: 12px; color: var(--muted); border: 0; padding: 0 2px; text-decoration: underline dotted; background: none; }
+  .card .stats[hidden] { display: none; }
 
   .switch { position: relative; width: 44px; height: 26px; flex: none; display: inline-block; }
   .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
@@ -249,7 +286,7 @@
 <main>
   <header class="topbar">
     <p class="sub small tb-left">Sound from the host, played on several outputs at once. <span id="hostLine"></span></p>
-    <div class="tb-mid"><h1>SyncAudio</h1><div class="credit">made by dejunkyp</div></div>
+    <div class="tb-mid"><h1>SyncAudio</h1><div class="credit">made by dejunkyp<a id="supportLink" hidden target="_blank" rel="noopener"> · ♥ Support SyncAudio</a></div></div>
     <div class="tb-right">
       <a class="btn" id="diagBtn" href="/diag" hidden>Diagnostics <span class="count" id="diagSum" hidden></span></a>
       <button type="button" id="resetLayout" class="linkbtn" title="Put every panel back where it started">Reset layout</button>
@@ -319,7 +356,11 @@
     <div class="col" data-col="1">
 <section class="panel" data-panel="outputs">
         <h2><button type="button" class="grip" title="Drag to move this panel" aria-label="Move panel">⠿</button><span class="ptitle" title="Click to fold or unfold">Outputs</span> <span class="hint2" id="netNote"></span><button type="button" id="alignBtn" class="ctrl cta" style="margin-left:auto;text-transform:none;letter-spacing:0;font-size:13px">✦ Align speakers automatically</button><button type="button" class="fold" aria-label="Fold panel">▾</button></h2>
-  <div class="inuse small" id="inUse"></div>
+  <div class="inuse small" id="inUse" hidden></div>
+  <div class="autobar small ctrl" id="autoBar" hidden>
+    <label class="switch" title="Use the measured lags"><input type="checkbox" id="autoSw"><span></span></label>
+    <span><b>Follow measured lags</b> <span class="sub">— outputs wait for the slowest measured device that's connected (e.g. Bluetooth headphones), and go back to normal when it disconnects.</span></span>
+  </div>
   <p class="sub small" id="offsetNote" hidden style="margin:-4px 0 10px"></p>
   <div class="grid ctrl" id="outputs"></div>
   <p class="sub small" style="margin-top:12px">A device you capture as a source plays normally and can't also be an output (that would echo).
@@ -354,7 +395,7 @@
 
 <dialog id="alignDlg" style="max-width:620px">
   <h3 style="color:var(--text)">Align speakers automatically</h3>
-  <p class="small sub" style="margin:0 0 12px">Each speaker plays a few short chirps in turn while a microphone on the host listens. SyncAudio then suggests delays so everything is heard at the same moment where the microphone is. Put the microphone where you usually listen, turn the speakers to a normal level, and keep the room quiet. Music on the host is paused during the test.</p>
+  <p class="small sub" style="margin:0 0 12px">Each speaker plays a few short chirps in turn while a microphone on the host listens. SyncAudio then suggests delays so everything is heard at the same moment where the microphone is. Put the microphone where you usually listen, turn the speakers to a normal level, and keep the room quiet. <b>Headphones:</b> hold one ear cup right against the microphone while it measures them; they keep their sound in, so the microphone barely hears them otherwise. Music on the host is paused during the test.</p>
   <div id="alignSetup">
     <label class="small sub" for="alignMic">Microphone on the host</label>
     <select id="alignMic" style="margin:4px 0 12px"></select>
@@ -368,7 +409,7 @@
     <button type="button" id="alignClose">Close</button>
     <button type="button" id="alignCancel" hidden>Stop</button>
     <button type="button" id="alignStart" class="primary">Start</button>
-    <button type="button" id="alignApply" class="primary" hidden>Use these delays</button>
+    <button type="button" id="alignApply" class="primary" hidden>Save and use</button>
   </div>
 </dialog>
 
@@ -600,29 +641,108 @@ function applyBoost(b) {
   document.querySelectorAll(".grid .card, .extra").forEach(el => el._vol && el._vol.setMax(volMax()));
 }
 
+/* ---------- device icons ---------- */
+const svgI = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICONS = {
+  speaker: svgI('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/>'),
+  headphones: svgI('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>'),
+  headset: svgI('<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="13" width="4" height="6" rx="1.5"/><rect x="17" y="13" width="4" height="6" rx="1.5"/><path d="M19 19c0 2-2 3-5 3h-1"/>'),
+  monitor: svgI('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
+  tv: svgI('<rect x="2.5" y="5" width="19" height="13" rx="2"/><path d="M8 21h8M9 2l3 3 3-3"/>'),
+  phone: svgI('<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>'),
+  tablet: svgI('<rect x="4.5" y="2.5" width="15" height="19" rx="2"/><path d="M11 18.5h2"/>'),
+  laptop: svgI('<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18l-2-4H5z"/>'),
+  mic: svgI('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/>'),
+  virtual: svgI('<path d="M9 7V3M15 7V3"/><rect x="6" y="7" width="12" height="6" rx="2"/><path d="M12 13v3a3 3 0 0 1-3 3H7"/>'),
+  windows: svgI('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l4 6M21 9l-4 6"/>'.replace('<path d="M17 9l4 6M21 9l-4 6"/>', '<path d="M16.5 8.5a5 5 0 0 1 0 7"/><circle cx="19.5" cy="5" r="1.6" fill="currentColor"/>')),
+};
+const BADGES = {
+  bt: svgI('<path d="M7 7l10 10-5 5V2l5 5L7 17"/>'),
+  wifi: svgI('<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>'),
+};
+const POWER = svgI('<path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>');
+/** What a device is, from its Windows name: icon, badge and a plain label.
+ *  Windows names look like "Speakers (Realtek(R) Audio)": the part in
+ *  brackets is the driver, shown small. */
+function deviceInfo(name, opts = {}) {
+  const m = /^(.*?)\s*\((.*)\)\s*$/.exec(name || "");
+  const base = m ? m[1] : (name || ""), driver = m ? m[2] : "";
+  const n = (name || "").toLowerCase();
+  if (opts.net) {
+    const l = (opts.label || "").toLowerCase();
+    const icon = /ipad|tablet/.test(l) ? "tablet" : /iphone|android|phone/.test(l) ? "phone" : /mac|pc|windows|linux|laptop/.test(l) ? "laptop" : "phone";
+    return { icon, badge: "wifi", title: opts.label || "Wi-Fi device", what: "Wi-Fi device" };
+  }
+  const bt = /bluetooth|hands-?free|airpods|galaxy buds|\bbuds|wh-1000|wf-1000|soundcore|\bjbl\b|\bbose\b|beats|\bbt\b/.test(n);
+  let icon = "speaker", what = "Speakers";
+  if (opts.input) { icon = "mic"; what = "Microphone / line-in"; }
+  else if (/cable|virtual|voicemeeter|vb-audio|steam streaming|nvidia broadcast/.test(n)) { icon = "virtual"; what = "Virtual audio device"; }
+  else if (/hands-?free|headset/.test(n)) { icon = "headset"; what = "Headset"; }
+  else if (/headphone|earphone|earbud|airpods|buds|wh-1000|wf-1000/.test(n)) { icon = "headphones"; what = "Headphones"; }
+  else if (/\btv\b|television|bravia|lg tv|samsung tv/.test(n)) { icon = "tv"; what = "TV"; }
+  else if (/monitor|display|hdmi|displayport|nvidia high definition|amd high definition|intel\(r\) display/.test(n)) { icon = "monitor"; what = "Monitor / HDMI"; }
+  if (bt && !opts.input) what = "Bluetooth " + what.toLowerCase();
+  // Windows prefixes duplicate names with "2- ", "5 - " etc.
+  const title = base.replace(/^\d+\s*-\s*/, "") || name;
+  return { icon, badge: bt ? "bt" : "", title, what: driver ? `${what} · ${driver}` : what };
+}
+function devHead(el) {
+  return `<div class="dev">
+      <div class="dicon"></div>
+      <div class="dtext"><span class="name"></span><div class="what"></div><div class="lag"></div></div>
+      <span class="tag cl" hidden></span><span class="tag st"></span>
+      <button type="button" class="pwr" title="Switch off">${POWER}</button>
+    </div>`;
+}
+function setDev(el, info, extraWhat) {
+  const key = info.icon + "|" + info.badge;
+  if (el._icon !== key) {
+    el._icon = key;
+    $(".dicon", el).innerHTML = ICONS[info.icon] + (info.badge ? `<span class="bdg ${info.badge}">${BADGES[info.badge]}</span>` : "");
+  }
+  $(".dtext .name", el).textContent = info.title;
+  $(".dtext .name", el).title = info.full || info.title;
+  $(".what", el).innerHTML = (extraWhat || "") + esc(info.what);
+}
+/** Glow by state: ok / warn / bad / "" (dark when off). */
+function setGlow(el, g) {
+  el.classList.remove("g-ok", "g-warn", "g-bad");
+  if (g) el.classList.add("g-" + g);
+}
+/** Click a dark (off) card to switch it on; the power button switches it off. */
+function wireToggle(el, apply) {
+  el.addEventListener("click", e => {
+    if (!el.classList.contains("off") || e.target.closest("button")) return;
+    apply(true);
+  });
+  $(".pwr", el).onclick = e => { e.stopPropagation(); apply(false); };
+}
+/** Technical numbers stay behind "details". */
+function wireDetails(el) {
+  const b = $(".det", el), st = $(".stats", el);
+  st.hidden = true;
+  b.onclick = () => { st.hidden = !st.hidden; b.textContent = st.hidden ? "details" : "hide details"; };
+}
+
 /* ---------- sources ---------- */
 function sourceCard(s) {
   const el = document.createElement("div");
-  el.className = "card";
+  el.className = "card dcard";
   el.dataset.name = s.key;
-  el.innerHTML = `
-    <div class="row">
-      <label class="switch" title="Capture this source"><input type="checkbox" class="en"><span></span></label>
-      <div class="name"><div class="kind"></div><div class="nm"></div></div>
-      <span class="tag st"></span>
-    </div>
+  el.innerHTML = devHead(el) + `
+    <input type="checkbox" class="en" hidden>
     <div class="ctl"></div>
     <div class="more">
       <div class="meter"><div class="lvl"></div></div>
       <div class="row" style="margin-top:8px">
         <button class="mute" aria-pressed="false">Mute</button>
         <button class="mk" type="button">Make master source</button>
-        <div class="stats"></div>
+        <button type="button" class="det">details</button>
       </div>
+      <div class="stats" style="margin-top:6px"></div>
     </div>
     <div class="err" hidden></div>`;
-  el._kind = s.is_default_entry ? "Sound playing on · Windows default"
-    : s.kind === "input" ? "Microphone / line-in" : "Sound playing on";
+  wireDetails(el);
   $(".mk", el).onclick = () => { hold("master-source"); api("/api/master-source", { key: s.key }).catch(() => {}); };
   const send = () => {
     hold(s.key);
@@ -633,13 +753,7 @@ function sourceCard(s) {
   };
   el._vol = control($(".ctl", el), { label: "Volume", unit: "%", step: 1, min: 0, onChange: send, hintFor: volHint });
   el._vol.setMax(volMax());
-  $(".en", el).onchange = () => { el.classList.toggle("off", !$(".en", el).checked); send(); };
-  // A small dark (unused) card switches on when clicked anywhere.
-  el.addEventListener("click", e => {
-    if (!el.classList.contains("off") || e.target.closest(".switch")) return;
-    $(".en", el).checked = true;
-    $(".en", el).onchange();
-  });
+  wireToggle(el, on => { $(".en", el).checked = on; el.classList.toggle("off", !on); send(); });
   $(".mute", el).onclick = e => {
     const b = e.currentTarget; b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"); send();
   };
@@ -653,8 +767,10 @@ function renderSources(sources) {
   const rank = s => !s.enabled ? 0 : s.is_master ? 1 : 2;
   sources = sources.map((s, i) => [s, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   syncList($("#sources"), sources, s => s.key, sourceCard, (el, s) => {
-    $(".nm", el).textContent = s.device || "(no default device)";
-    $(".kind", el).innerHTML = (s.is_master ? `<span class="badge">Master source</span> ` : "") + esc(el._kind);
+    const info = deviceInfo(s.device || "(no default device)", { input: s.kind === "input" });
+    info.full = s.device;
+    if (s.kind !== "input") info.what = (s.is_default_entry ? "What plays on the Windows default · " : "What plays on it · ") + info.what;
+    setDev(el, info, s.is_master ? `<span class="badge">Master</span>` : "");
     $(".mk", el).hidden = !s.enabled || s.is_master;
     if (!busy.has(s.key)) {
       $(".en", el).checked = s.enabled;
@@ -662,17 +778,20 @@ function renderSources(sources) {
       $(".mute", el).setAttribute("aria-pressed", s.muted);
       if (!el._vol.editing) el._vol.set(Math.round(s.volume * 100));
     }
-    let cls = "", txt = "off";
-    if (s.error) { cls = "bad"; txt = "problem"; }
-    else if (s.running && s.level > 0.001) { cls = "ok"; txt = "capturing"; }
-    else if (s.running) { cls = "warn"; txt = "silent"; }
-    else if (s.enabled) { cls = "warn"; txt = "starting…"; }
-    const st = $(".st", el); st.className = "tag st " + cls; st.textContent = txt;
+    // The glow says it; the tag only names states that need words.
+    let g = "", txt = "";
+    if (s.error) { g = "bad"; txt = "problem"; }
+    else if (s.running && s.level > 0.001) g = "ok";
+    else if (s.running) { g = "ok"; txt = "silent"; }
+    else if (s.enabled) { g = "warn"; txt = "starting…"; }
+    setGlow(el, g);
+    const st = $(".st", el); st.className = "tag st"; st.textContent = txt;
     meterTarget.set(s.key, s.running ? s.level : 0);
     const hr = s.headroom == null ? "headroom: waiting for sound"
       : s.headroom < 1.05 ? "no headroom: already at full level, boosting will distort"
       : `headroom: can boost about ${Math.floor(s.headroom * 10) / 10}× (${Math.round(Math.min(s.headroom, 40) * 100)}%) cleanly`;
     $(".stats", el).textContent = s.running ? `${s.sample_rate / 1000} kHz · ${s.channels} ch · ${hr}` : "";
+    $(".det", el).hidden = !s.running;
     const err = $(".err", el); err.hidden = !s.error; err.textContent = s.error || "";
   });
 }
@@ -692,25 +811,22 @@ function syncList(box, items, keyOf, make, update) {
 /* ---------- outputs ---------- */
 function outputCard(o) {
   const el = document.createElement("div");
-  el.className = "card";
+  el.className = "card dcard";
   el.dataset.name = o.name;
-  el.innerHTML = `
-    <div class="row">
-      <label class="switch" title="Play on this output"><input type="checkbox" class="en"><span></span></label>
-      <div class="name"></div>
-      <span class="tag st"></span>
-    </div>
-    <div class="ctl"></div>
+  el.innerHTML = devHead(el) + `
+    <input type="checkbox" class="en" hidden>
+    <div class="ctl" style="margin-top:6px"></div>
     <div class="extras" hidden>
       <div class="head">Other sources on this output, relative to the master source. Output volume and delay above move these too.</div>
       <div class="list"></div>
     </div>
-    <div class="row" style="margin-top:10px">
+    <div class="row" style="margin-top:10px;justify-content:flex-start">
       <button class="mute" aria-pressed="false">Mute</button>
-      <div class="stats"></div>
+      <button type="button" class="det">details</button>
     </div>
+    <div class="stats" style="margin-top:6px"></div>
     <div class="err" hidden></div>`;
-  $(".name", el).textContent = o.name + (o.is_default ? "  (default)" : "");
+  wireDetails(el);
   el._extraRow = x => {
     const row = document.createElement("div");
     row.className = "extra";
@@ -739,13 +855,7 @@ function outputCard(o) {
   el._dly = control(ctl, { label: "Delay", unit: "ms", step: 5, min: -500, onChange: send });
   el._vol.setMax(volMax());
   el._dly.setMax(1000);
-  $(".en", el).onchange = () => { el.classList.toggle("off", !$(".en", el).checked); send(); };
-  // A small dark (off) card switches on when clicked anywhere.
-  el.addEventListener("click", e => {
-    if (!el.classList.contains("off") || e.target.closest(".switch")) return;
-    $(".en", el).checked = true;
-    $(".en", el).onchange();
-  });
+  wireToggle(el, on => { $(".en", el).checked = on; el.classList.toggle("off", !on); send(); });
   $(".mute", el).onclick = e => {
     const b = e.currentTarget; b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"); send();
   };
@@ -775,14 +885,14 @@ function renderOutputs(outputs) {
       if (!el._dly.editing) el._dly.set(Math.round(o.delay_ms));
     }
     const st = $(".st", el);
-    let cls = "", txt = "off";
-    if (o.error) { cls = "bad"; txt = "error"; }
-    else if (o.running && o.stats.playing) { cls = "ok"; txt = "playing"; }
-    else if (o.running) { cls = "warn"; txt = "waiting for sound"; }
-    else if (o.enabled) { cls = "warn"; txt = "starting…"; }
-    st.className = "tag st " + cls; st.textContent = txt;
-    let cl = $(".cl", el);
-    if (!cl) { cl = document.createElement("span"); st.before(cl); }
+    st.title = "";
+    let g = "", txt = "";
+    if (o.error) { g = "bad"; txt = "error"; }
+    else if (o.running && o.stats.playing) g = "ok";
+    else if (o.running) { g = "ok"; txt = "no sound"; }
+    else if (o.enabled) { g = "warn"; txt = "starting…"; }
+    st.className = "tag st"; st.textContent = txt;
+    const cl = $(".cl", el);
     cl.hidden = !(o.clipping || o.limiting);
     cl.className = "tag cl " + (o.clipping ? "clip" : "lim");
     cl.textContent = o.clipping ? "clipping!" : "limiting";
@@ -790,14 +900,16 @@ function renderOutputs(outputs) {
       : "The soft limiter is turning loud peaks down. Fine occasionally; constant limiting means it's too loud.";
     if (o.kind === "network") {
       const me = o.name === "net:" + Here.id;
-      $(".name", el).textContent = "Wi-Fi · " + o.label + (me ? "  (this device)" : "");
+      setDev(el, deviceInfo(o.name, { net: true, label: o.label }), me ? `<span class="badge">This device</span>` : "");
       const n = o.net;
-      if (!o.enabled) { st.className = "tag st"; st.textContent = "off"; }
-      else if (n.playing && n.margin_ms < 0) { st.className = "tag st bad"; st.textContent = "connection too slow"; st.title = "Its audio arrives late: move it closer to the router, or put the host on 5 GHz Wi-Fi or a cable"; }
-      else if (n.playing) { st.className = "tag st ok"; st.textContent = "playing"; st.title = ""; }
-      else { st.className = "tag st warn"; st.textContent = "connected, not playing"; }
+      g = "";
+      if (!o.enabled) { txt = ""; }
+      else if (n.playing && n.margin_ms < 0) { g = "bad"; txt = "connection too slow"; st.title = "Its audio arrives late: move it closer to the router, or put the host on 5 GHz Wi-Fi or a cable"; }
+      else if (n.playing) { g = "ok"; txt = ""; }
+      else { g = "warn"; txt = "not playing"; st.title = "Connected, but \"Play here\" isn't pressed on that device"; }
+      st.textContent = txt;
       if (o.enabled && n.far && !(n.playing && n.margin_ms < 0)) {
-        st.className = "tag st " + (n.playing ? "ok" : "warn");
+        g = n.playing ? "ok" : "warn";
         st.textContent = n.playing ? `far away · ${(n.far_ms / 1000).toFixed(1)} s later` : "far away, not playing";
         st.title = "Connected over the internet (mobile data or a VPN), so it isn't in the room: it plays a bit later than the rest instead of making every device wait for it.";
       }
@@ -817,17 +929,33 @@ function renderOutputs(outputs) {
       fs.hidden = !(n.far || n.force_sync);
       if (!busy.has("fs:" + o.name)) $("input", fs).checked = !!n.force_sync;
       if (n.force_sync && n.far && o.enabled && !(n.playing && n.margin_ms < 0)) {
-        st.className = "tag st " + (n.playing ? "ok" : "warn"); st.textContent = n.playing ? "far away · force synced" : "far away, not playing";
+        st.textContent = n.playing ? "far away · force synced" : "far away, not playing";
         st.title = "Everyone waits for this device so it stays in sync with the room.";
       }
       $(".stats", el).textContent = n.playing
         ? `round trip ${n.rtt_ms.toFixed(0)} ms · time to spare ${n.margin_ms > 900 ? "plenty" : n.margin_ms.toFixed(0) + " ms"} · speaker latency ${n.output_latency_ms.toFixed(0)} ms · dropouts ${n.underruns} · skips ${n.jumps}`
         : "Press \"Play here\" on that device to start.";
+      $(".det", el).hidden = !n.playing;
     } else {
-      $(".name", el).textContent = o.label + (o.is_default ? "  (default)" : "");
+      const info = deviceInfo(o.label);
+      info.full = o.label;
+      setDev(el, info, o.is_default ? `<span class="badge">Default</span>` : "");
+      $(".det", el).hidden = !o.running;
       $(".stats", el).textContent = o.running
         ? `buffer ${o.stats.buffer_ms.toFixed(0)}/${o.stats.target_ms.toFixed(0)} ms · drift ${o.stats.correction_ppm.toFixed(0)} ppm · ${o.sample_rate / 1000} kHz ${o.channels} ch · dropouts ${o.underruns}`
         : "";
+    }
+    setGlow(el, o.enabled ? g : "");
+    const lag = $(".lag", el);
+    const lagSig = `${o.measured_ms}|${o.auto_delay_ms}|${state.auto_align}`;
+    if (lag.dataset.sig !== lagSig) {
+      lag.dataset.sig = lagSig;
+      lag.innerHTML = o.measured_ms == null ? "" :
+        `Measured lag ${Math.round(o.measured_ms)} ms` +
+        (!state.auto_align ? " (not in use)" : o.auto_delay_ms > 0 ? ` · waits +${Math.round(o.auto_delay_ms)} ms for a slower device` : "") +
+        `<a class="forget ctrl" title="Forget this measurement">forget</a>`;
+      const f = $(".forget", lag);
+      if (f) f.onclick = async e => { e.stopPropagation(); try { applyState(await api("/api/align/forget", { name: o.name })); } catch {} };
     }
     const err = $(".err", el); err.hidden = !o.error; err.textContent = o.error || "";
 
@@ -845,6 +973,9 @@ function renderOutputs(outputs) {
       }
     });
   });
+  const anyMeasured = outputs.some(o => o.measured_ms != null);
+  $("#autoBar").hidden = !anyMeasured;
+  if (!busy.has("auto-align")) $("#autoSw").checked = !!state.auto_align;
   $("#netNote").textContent = state.net_active
     ? `— Wi-Fi devices are playing, so everything waits ${Math.round(state.net_delay_ms)} ms (adjusts automatically to your Wi-Fi)`
     : "— on this PC and on Wi-Fi devices that pressed \"Play here\"";
@@ -1243,7 +1374,16 @@ async function pollMedia() {
 }
 pollMedia();
 
+/* ---------- support link ---------- */
+// Donation page (GitHub Sponsors, Ko-fi…). Leave empty to hide the link.
+const SUPPORT_URL = "https://ko-fi.com/dejunkyp";
+if (SUPPORT_URL) { const a = $("#supportLink"); a.href = SUPPORT_URL; a.hidden = false; }
+
 /* ---------- automatic alignment ---------- */
+$("#autoSw").onchange = async e => {
+  hold("auto-align", 2000);
+  try { applyState(await api("/api/align/auto", { on: e.target.checked })); } catch {}
+};
 const alignDlg = $("#alignDlg");
 let alignTimer = null;
 function renderAlign(a) {
@@ -1261,9 +1401,10 @@ function renderAlign(a) {
   const fmt = v => v == null ? "—" : `${Math.round(v)} ms`;
   $("#alignRes").innerHTML = a.results && a.results.length ? `<table class="aligntbl">
       <tr><th>Output</th><th>Heard</th><th>Measured lateness</th><th>Delay now</th><th>Suggested</th></tr>
-      ${a.results.map(r => `<tr><td>${esc(r.label)}</td><td>${r.heard}/3</td><td>${fmt(r.late_ms)}</td><td>${fmt(r.delay_ms)}</td>
-        <td class="${r.proposed_ms != null && Math.abs(r.proposed_ms - r.delay_ms) >= 5 ? "chg" : ""}">${r.proposed_ms == null ? (a.state === "running" ? "…" : "not heard") : fmt(r.proposed_ms)}</td></tr>`).join("")}
-    </table>${a.state === "applied" ? `<p class="small" style="color:var(--ok);margin:8px 0 0">Delays applied.</p>` : ""}` : "";
+      ${a.results.map(r => `<tr><td>${esc(r.label)}</td><td>${r.heard}/${r.tries || 5}</td><td>${fmt(r.late_ms)}</td><td>${fmt(r.delay_ms)}</td>
+        <td class="${r.proposed_ms != null && Math.abs(r.proposed_ms - r.delay_ms) >= 5 ? "chg" : ""}">${r.proposed_ms == null ? (a.state === "running" ? "…" : "not heard") : fmt(r.proposed_ms)}</td></tr>
+        ${r.late_ms == null && r.mic_db != null && a.state !== "running" ? `<tr><td colspan="5" class="sub" style="border-top:0;padding-top:0">${esc(micAdvice(r))}</td></tr>` : ""}`).join("")}
+    </table>${a.state === "applied" ? `<p class="small" style="color:var(--ok);margin:8px 0 0">Saved. Outputs now line up by themselves: when a measured device (like Bluetooth headphones) connects, the others wait for it; when it disconnects, they go back to normal.</p>` : ""}` : "";
   const sel = $("#alignMic");
   const mics = a.microphones || [];
   const sig = mics.join("|");
@@ -1274,6 +1415,13 @@ function renderAlign(a) {
     if (mics.includes(saved)) sel.value = saved; else if (mics.includes(a.mic)) sel.value = a.mic;
   }
   $("#alignStart").disabled = !mics.length;
+}
+/** Why an output wasn't heard, from what the microphone picked up. */
+function micAdvice(r) {
+  const lvl = `microphone peak ${r.mic_db} dB`, m = r.clarity == null ? "" : `, best match ${r.clarity.toFixed(1)}× (needs 12×)`;
+  if (r.mic_db <= -60) return `The microphone heard almost nothing (${lvl}). Check it isn't muted, and its level in Windows Sound settings › Input.`;
+  if (r.clarity != null && r.clarity >= 6) return `Heard faintly (${lvl}${m}). Turn this output up or move the microphone closer.`;
+  return `Didn't recognise the chirp (${lvl}${m}). Turn this output up, keep the room quiet, or try another microphone.`;
 }
 async function pollAlign() {
   clearTimeout(alignTimer);
@@ -1292,7 +1440,7 @@ $("#alignStart").onclick = async () => {
 };
 $("#alignCancel").onclick = async () => { try { await fetch("/api/align/cancel", { method: "POST", headers: { "X-SyncAudio-Key": deviceKey } }); } catch {} pollAlign(); };
 $("#alignApply").onclick = async () => {
-  try { await api("/api/align/apply", {}); } catch (e) { uiAlert(String(e.message || e), "Couldn't apply"); }
+  try { applyState(await api("/api/align/apply", {})); } catch (e) { uiAlert(String(e.message || e), "Couldn't apply"); }
   pollAlign();
 };
 
@@ -1365,6 +1513,12 @@ dash.querySelector('.panel[data-panel="here"] .fold').addEventListener("click", 
 $("#resetLayout")?.addEventListener("click", () => { try { localStorage.removeItem(LAYOUT_KEY); } catch {} location.reload(); });
 
 /* ---------- polling ---------- */
+/** Show a snapshot the hub returned right away (instead of waiting a poll). */
+function applyState(s) {
+  if (!s || !s.outputs) return;
+  state = s;
+  renderOutputs(state.outputs);
+}
 async function poll() {
   try {
     state = await api("/api/state");
