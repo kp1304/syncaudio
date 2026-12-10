@@ -1,0 +1,150 @@
+package app.syncaudio
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ListView
+import android.widget.TextView
+import java.util.Locale
+
+class MainActivity : Activity() {
+    private lateinit var hubs: ArrayAdapter<Hub>
+    private lateinit var scanStatus: TextView
+    private lateinit var status: TextView
+    private lateinit var stop: Button
+    private lateinit var nameField: EditText
+    private var scanning = false
+    private val onStatus: (PlayerStatus) -> Unit = { show(it) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.main)
+        scanStatus = findViewById(R.id.scan_status)
+        status = findViewById(R.id.status)
+        stop = findViewById(R.id.stop)
+        nameField = findViewById(R.id.name)
+
+        nameField.setText(Prefs.name(this))
+        nameField.setOnEditorActionListener { _, a, _ ->
+            if (a == EditorInfo.IME_ACTION_DONE) saveName()
+            false
+        }
+        nameField.setOnFocusChangeListener { _, has -> if (!has) saveName() }
+
+        hubs = ArrayAdapter(this, android.R.layout.simple_list_item_1, ArrayList())
+        val list = findViewById<ListView>(R.id.hubs)
+        list.adapter = hubs
+        list.setOnItemClickListener { _, _, i, _ -> play(hubs.getItem(i)!!) }
+
+        findViewById<Button>(R.id.rescan).setOnClickListener { scan() }
+        val manual = findViewById<EditText>(R.id.manual)
+        Prefs.lastHub(this)?.let { manual.setText(it) }
+        findViewById<Button>(R.id.connect).setOnClickListener {
+            val a = Discovery.normalize(manual.text.toString())
+            if (a == null) manual.error = "Type the IP shown in SyncAudio, e.g. 192.168.1.5"
+            else play(Hub(a, a))
+        }
+        stop.setOnClickListener {
+            startService(Intent(this, PlayerService::class.java).setAction(PlayerService.ACTION_STOP))
+        }
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        scan()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Status.listen(onStatus)
+    }
+
+    override fun onStop() {
+        Status.unlisten(onStatus)
+        super.onStop()
+    }
+
+    private fun saveName() {
+        val n = nameField.text.toString().trim().take(60)
+        if (n.isEmpty() || n == Prefs.name(this)) return
+        Prefs.setName(this, n)
+        if (Status.current.state != "off") {
+            startService(Intent(this, PlayerService::class.java).setAction(PlayerService.ACTION_RENAME).putExtra(PlayerService.EXTRA_NAME, n))
+        }
+    }
+
+    private fun scan() {
+        if (scanning) return
+        scanning = true
+        WifiRoute.init(this)
+        hubs.clear()
+        scanStatus.text = "Looking for SyncAudio on this Wi-Fi…"
+        Thread {
+            val last = Prefs.lastHub(this)
+            // The last hub first: it's found instantly if it's still there.
+            val lastHub = last?.let { Discovery.probe(it) }
+            lastHub?.let { h -> runOnUiThread { hubs.add(h) } }
+            Discovery.scan { h ->
+                runOnUiThread { if ((0 until hubs.count).none { hubs.getItem(it)!!.name == h.name }) hubs.add(h) }
+            }
+            runOnUiThread {
+                scanning = false
+                scanStatus.text = if (hubs.isEmpty) {
+                    "No SyncAudio found. Is the PC on the same Wi-Fi with SyncAudio running? You can also type its address below."
+                } else "Tap a hub to listen."
+            }
+        }.start()
+    }
+
+    private fun play(h: Hub) {
+        saveName()
+        Prefs.setLastHub(this, h.address)
+        val i = Intent(this, PlayerService::class.java)
+            .setAction(PlayerService.ACTION_PLAY)
+            .putExtra(PlayerService.EXTRA_ADDRESS, h.address)
+            .putExtra(PlayerService.EXTRA_HUB, h.name)
+            .putExtra(PlayerService.EXTRA_NAME, Prefs.name(this))
+        startForegroundService(i)
+        askBatteryExemption()
+    }
+
+    /**
+     * Battery saving (strong on Xiaomi, Samsung, …) stalls Wi-Fi for seconds
+     * when the screen is off, which makes the hub raise everyone's delay.
+     * Ask once to let SyncAudio run freely.
+     */
+    private fun askBatteryExemption() {
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        try {
+            startActivity(
+                Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(android.net.Uri.parse("package:$packageName")),
+            )
+        } catch (_: Exception) {}
+    }
+
+    private fun show(s: PlayerStatus) {
+        if (s.state == "off") {
+            status.text = "Not playing."
+            stop.visibility = View.GONE
+            return
+        }
+        stop.visibility = View.VISIBLE
+        status.text = String.format(
+            Locale.US,
+            "%s\nsync error %.1f ms · round trip %.0f ms\nspeaker latency %.0f ms · network delay %.0f ms\ndropouts %d · skips %d · %s",
+            s.state.replaceFirstChar { it.uppercase() }, s.errMs, s.rttMs, s.latencyMs, s.netDelayMs, s.underruns, s.jumps, s.codec,
+        )
+    }
+}

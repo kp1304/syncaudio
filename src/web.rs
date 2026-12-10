@@ -34,6 +34,7 @@ pub fn router(engine: Engine, hosting: Arc<Hosting>) -> Router {
         .route("/api/host", get(host))
         .route("/api/network", post(set_network))
         .route("/api/firewall", post(fix_firewall))
+        .route("/api/hotspot", get(hotspot_status).post(hotspot_set))
         .route("/api/install", post(start_install))
         .route("/api/diag", get(diag_report))
         .route("/api/diag/clear", post(diag_clear))
@@ -254,6 +255,32 @@ async fn media_action(Json(r): Json<MediaReq>) -> Result<Json<crate::media::NowP
     // Give the app a moment to change, then report the new state.
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     Ok(Json(tokio::task::spawn_blocking(crate::media::now_playing).await.unwrap_or_default()))
+}
+
+#[derive(Deserialize)]
+struct HotspotReq {
+    on: bool,
+}
+
+/// Host only (the answer includes the hotspot password).
+async fn hotspot_status(State(h): State<Arc<Hosting>>, ConnectInfo(c): ConnectInfo<Conn>) -> Result<Json<crate::hotspot::HotspotInfo>, StatusCode> {
+    if !h.is_host(&c) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let info = tokio::task::spawn_blocking(|| crate::hotspot::run(crate::hotspot::Action::Status)).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(info))
+}
+
+/// Host only: turn Windows Mobile Hotspot on or off.
+async fn hotspot_set(State(h): State<Arc<Hosting>>, ConnectInfo(c): ConnectInfo<Conn>, Json(r): Json<HotspotReq>) -> Result<Json<crate::hotspot::HotspotInfo>, StatusCode> {
+    if !h.is_host(&c) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let a = if r.on { crate::hotspot::Action::Start } else { crate::hotspot::Action::Stop };
+    let info = tokio::task::spawn_blocking(move || crate::hotspot::run(a)).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // The hotspot is a new network connection: let the Networks list pick it up.
+    h.refresh();
+    Ok(Json(info))
 }
 
 #[derive(Deserialize, Default)]

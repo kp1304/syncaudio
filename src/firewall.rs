@@ -67,6 +67,12 @@ pub struct FwState {
 }
 
 impl FwState {
+    /// The category Windows uses for a connection. Connections it hasn't
+    /// categorised (e.g. this PC's own Mobile hotspot) get the Public rules.
+    pub fn category(&self, name: &str) -> Category {
+        self.categories.get(name).copied().unwrap_or(Category::Public)
+    }
+
     /// Can other devices on a network of this category reach SyncAudio?
     /// `ip` is the host's address on that network (rules can be limited to one
     /// address).
@@ -295,6 +301,16 @@ mod tests {
         assert!(s.allows(Category::Public, Some(ip)));
         assert!(!s.allows(Category::Public, Some("10.0.0.1".parse().unwrap())));
         assert!(!s.allows(Category::Public, None));
+    }
+
+    #[test]
+    fn uncategorised_connections_get_public_rules() {
+        let mut s = st(vec![rule(true, 2)]);
+        s.categories.insert("Wi-Fi".into(), Category::Private);
+        assert_eq!(s.category("Wi-Fi"), Category::Private);
+        // e.g. this PC's own Mobile hotspot adapter
+        assert_eq!(s.category("Local Area Connection* 12"), Category::Public);
+        assert!(!s.allows(s.category("Local Area Connection* 12"), None));
     }
 
     #[cfg(windows)]

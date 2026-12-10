@@ -152,8 +152,8 @@ impl Hosting {
                     listening: bound.contains_key(&i.ip),
                     error: errors.get(&i.ip).cloned(),
                     url: format!("http://{}:{}", i.ip, self.port),
-                    category: fw.as_ref().and_then(|f| f.categories.get(&i.name).copied()),
-                    firewall_ok: fw.as_ref().and_then(|f| f.categories.get(&i.name).map(|c| f.allows(*c, Some(i.ip)))),
+                    category: fw.as_ref().map(|f| f.category(&i.name)),
+                    firewall_ok: fw.as_ref().map(|f| f.allows(f.category(&i.name), Some(i.ip))),
                     iface: i.clone(),
                 });
             }
@@ -198,7 +198,7 @@ impl Hosting {
                 .filter(|i| netif::enabled(i, &choices))
                 .filter(|i| {
                     matches!(
-                        fw.as_ref().and_then(|f| f.categories.get(&i.name)),
+                        fw.as_ref().map(|f| f.category(&i.name)),
                         Some(firewall::Category::Public | firewall::Category::Domain)
                     )
                 })

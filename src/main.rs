@@ -9,6 +9,7 @@ mod dsp;
 mod engine;
 mod media;
 mod firewall;
+mod hotspot;
 mod install;
 mod net;
 mod netif;

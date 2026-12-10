@@ -390,6 +390,7 @@
 <section class="panel" data-panel="networks" id="netSec" hidden>
   <h2><button type="button" class="grip" title="Drag to move this panel" aria-label="Move panel">⠿</button><span class="ptitle" title="Click to fold or unfold">Networks</span> <span class="hint2">— which connections other devices may use to reach this host (only the host can change this)</span><button type="button" class="fold" aria-label="Fold panel">▾</button></h2>
   <div id="nets"></div>
+  <div id="hotspot" class="card" style="margin-top:12px"></div>
   </section>
 <section class="panel" data-panel="control" id="ctlSec" hidden>
         <h2><button type="button" class="grip" title="Drag to move this panel" aria-label="Move panel">⠿</button><span class="ptitle" title="Click to fold or unfold">Remote control</span> <span class="hint2">— who may change settings and press play/pause (host only)</span><button type="button" class="fold" aria-label="Fold panel">▾</button></h2>
@@ -1213,6 +1214,55 @@ async function fixFirewall(action) {
   } catch (e) { uiAlert(e.message, "Firewall not changed"); }
   finally { busy.delete("nets"); renderNets(hostInfo); }
 }
+/* ---------- hotspot (host only) ---------- */
+// This PC as a Wi-Fi network of its own: phones join it directly, no router
+// needed. Uses Windows' Mobile hotspot (its name and password are set in
+// Windows Settings).
+let hotspot = null, hotspotBusy = false, hotspotShowPass = false;
+function renderHotspot() {
+  const box = $("#hotspot");
+  const h = hotspot;
+  if (!h) { box.innerHTML = `<div class="sub small">Checking Mobile hotspot…</div>`; return; }
+  if (!h.supported) {
+    box.innerHTML = `<b>Hotspot</b><div class="sub small">This PC can't start a Windows Mobile hotspot${h.error ? `: ${esc(h.error)}` : ""}.
+      You can still use a phone's hotspot instead: connect this PC to it, then switch that network on above.</div>`;
+    return;
+  }
+  // Windows can sit in "changing" for a long time (e.g. while this PC is
+  // itself on a hotspot), so only our own request disables the button.
+  const on = h.state === "on", starting = hotspotBusy;
+  const tag = hotspotBusy ? `<span class="tag warn">working…</span>`
+    : h.state === "starting" ? `<span class="tag warn">changing…</span>`
+    : on ? `<span class="tag ok">on · ${h.clients} device${h.clients === 1 ? "" : "s"}</span>` : `<span class="tag">off</span>`;
+  const pass = hotspotShowPass ? esc(h.passphrase) : "•".repeat(Math.min(12, h.passphrase.length || 8));
+  box.innerHTML = `<div class="row" style="justify-content:space-between;gap:10px">
+      <div><b>Hotspot</b> ${tag}</div>
+      <button type="button" id="hsBtn" class="${on ? "" : "primary"}" ${starting ? "disabled" : ""}>${on ? "Turn off hotspot" : "Turn on hotspot"}</button>
+    </div>
+    <div class="sub small" style="margin-top:6px">${on
+      ? `Phones join the Wi-Fi <b>${esc(h.ssid)}</b>, password <code id="hsPass" title="Click to show or hide" style="cursor:pointer">${pass}</code>.
+         Then switch the hotspot's network on above (it appears as a new card), and open SyncAudio on the phone.`
+      : `Makes this PC a Wi-Fi network of its own (<b>${esc(h.ssid)}</b>), so phones can listen without a router.
+         The name and password are set in Windows Settings › Mobile hotspot.`}</div>
+    ${h.error ? `<p class="err" style="margin:8px 0 0">${esc(h.error)}</p>` : ""}`;
+  $("#hsBtn").onclick = async () => {
+    hotspotBusy = true; renderHotspot();
+    try { hotspot = await api("/api/hotspot", { on: !on }); }
+    catch (e) { uiAlert(String(e.message || e), "Hotspot not changed"); }
+    finally { hotspotBusy = false; renderHotspot(); }
+  };
+  const p = $("#hsPass"); if (p) p.onclick = () => { hotspotShowPass = !hotspotShowPass; renderHotspot(); };
+}
+async function pollHotspot() {
+  // Reading it costs Windows about a second: only for the host, and not often.
+  if (hostInfo && hostInfo.is_host && !hotspotBusy && !quiet) {
+    try { const r = await fetch("/api/hotspot"); if (r.ok) { hotspot = await r.json(); renderHotspot(); } } catch {}
+  }
+  setTimeout(pollHotspot, hotspot && hotspot.state === "starting" ? 3000 : 15000);
+}
+renderHotspot();
+setTimeout(pollHotspot, 1500);
+
 let hostInfo = null;
 async function pollHost() {
   try {
