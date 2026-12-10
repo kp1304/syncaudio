@@ -631,8 +631,10 @@
         rtt_ms: this.rtt,
         underruns: this.underruns,
         jumps: this.jumps,
-        // A hidden page gets throttled: say so rather than report bad timing.
-        playing: playing && this.running && !!this.cfg.enabled && !document.hidden,
+        // Still counts when the page is hidden: a background tab keeps
+        // playing, and its stutter is real. (A page frozen for seconds is
+        // told apart by the hub: it's far more than a Wi-Fi hiccup behind.)
+        playing: playing && this.running && !!this.cfg.enabled,
       });
       this.resetStats();
     }

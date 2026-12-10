@@ -44,6 +44,8 @@ pub enum Cmd {
     /// goes back to 0, since the lags now line them up.
     SetMeasured(Vec<(String, f32)>),
     SetAutoAlign(bool),
+    /// Background microphone check on/off, with this microphone.
+    SetMicSync { on: bool, mic: String },
     /// Forget an output's measured lag.
     ForgetMeasured(String),
 }
@@ -182,6 +184,8 @@ pub struct OutputInfo {
     /// Measured lag (automatic alignment) and the delay it adds right now.
     pub measured_ms: Option<f32>,
     pub auto_delay_ms: f32,
+    /// Fine trim from the background microphone check.
+    pub mic_trim_ms: f32,
     pub running: bool,
     pub error: Option<String>,
     pub sample_rate: u32,
@@ -211,6 +215,9 @@ pub struct Snapshot {
     /// Extra delay added to everything so no source has to play "early".
     /// Measured lags are in use (see Settings::auto_align).
     pub auto_align: bool,
+    /// Background microphone check: on, and which microphone.
+    pub mic_sync: bool,
+    pub mic_sync_mic: String,
     pub global_offset_ms: f32,
     pub sources: Vec<SourceInfo>,
     pub outputs: Vec<OutputInfo>,
@@ -269,6 +276,8 @@ struct SharedState {
     /// Auto-adapted network delay (ms) and when it last changed (hub ms).
     net_delay: Shared32,
     net_delay_changed: Mutex<f64>,
+    /// Smallest margin any in-sync listener reported since the delay changed.
+    net_worst_since: Mutex<f32>,
     /// The network mix is running (local outputs then wait `net_delay` too).
     net_active: Arc<AtomicBool>,
     /// Measured output latency of each local output (ms).
@@ -278,6 +287,11 @@ struct SharedState {
     clicks: Mutex<HashMap<String, Vec<f64>>>,
     /// Extra delay per output from saved measured lags (see align::auto_delays).
     auto_extra: Mutex<HashMap<String, f32>>,
+    /// Fine trim per Wi-Fi output from the background microphone check
+    /// (see micsync.rs), added on top of everything else.
+    mic_trim: Mutex<HashMap<String, f32>>,
+    /// What the network mix sent lately, by reference time (see micsync.rs).
+    reference: Mutex<crate::micsync::Reference>,
     /// Alignment chirps for Wi-Fi listeners: (listener id, hub hear-at ms).
     listener_clicks: tokio::sync::broadcast::Sender<(String, f64)>,
 }
@@ -340,10 +354,13 @@ impl Engine {
             listeners: Mutex::new(HashMap::new()),
             net_delay: shared(crate::net::DELAY_START),
             net_delay_changed: Mutex::new(0.0),
+            net_worst_since: Mutex::new(f32::INFINITY),
             net_active: Arc::new(AtomicBool::new(false)),
             out_latency: Mutex::new(HashMap::new()),
             clicks: Mutex::new(HashMap::new()),
             auto_extra: Mutex::new(HashMap::new()),
+            mic_trim: Mutex::new(HashMap::new()),
+            reference: Mutex::new(crate::micsync::Reference::default()),
             listener_clicks: tokio::sync::broadcast::channel(64).0,
         });
         let (tx, rx) = channel();
@@ -394,6 +411,69 @@ impl Engine {
 
     pub fn listener_clicks(&self) -> tokio::sync::broadcast::Receiver<(String, f64)> {
         self.sh.listener_clicks.subscribe()
+    }
+
+    /// What the background microphone check can work with right now.
+    pub fn micsync_scene(&self) -> crate::micsync::Scene {
+        // Each lock on its own first, then the same order as align_targets.
+        let mut scene = crate::micsync::Scene {
+            net_running: self.sh.out_lanes.lock().contains_key(NET_OUT),
+            delay_changed_at: *self.sh.net_delay_changed.lock(),
+            ..Default::default()
+        };
+        let st = self.sh.settings.lock();
+        let status = self.sh.out_status.lock();
+        let listeners = self.sh.listeners.lock();
+        for (name, o) in &st.outputs {
+            if !o.enabled || name == NET_OUT {
+                continue;
+            }
+            match name.strip_prefix("net:") {
+                Some(id) => {
+                    if let Some(l) = listeners.get(id).filter(|l| l.stats.playing && !l.far) {
+                        scene.listeners.push(crate::micsync::SceneListener {
+                            key: name.clone(),
+                            label: st.listener_names.get(id).cloned().filter(|n| !n.is_empty()).unwrap_or_else(|| "Wi-Fi device".into()),
+                            muted: o.muted || o.volume < 0.05,
+                            trouble: l.stats.underruns as u64 + l.stats.jumps as u64 + l.stats.late as u64,
+                        });
+                    }
+                }
+                None => {
+                    if !o.muted && status.get(name).is_some_and(|(_, _, err)| err.is_none()) {
+                        scene.local_outputs += 1;
+                    }
+                }
+            }
+        }
+        scene
+    }
+
+    /// Mono audio the network mix sent for reference times
+    /// `from..from + len_ms`, at `rate` Hz; None if not (all) remembered.
+    pub fn reference(&self, from: f64, len_ms: f64, rate: u32) -> Option<Vec<f32>> {
+        self.sh.reference.lock().get(from, len_ms, rate)
+    }
+
+    /// Background microphone check: (on, microphone name).
+    pub fn mic_sync_setting(&self) -> (bool, String) {
+        let st = self.sh.settings.lock();
+        (st.mic_sync, st.mic_sync_mic.clone())
+    }
+
+    /// Current fine trim of a Wi-Fi output (ms).
+    pub fn mic_trim(&self, key: &str) -> f32 {
+        self.sh.mic_trim.lock().get(key).copied().unwrap_or(0.0)
+    }
+
+    /// Set the fine trim of a Wi-Fi output; the device glides there.
+    pub fn set_mic_trim(&self, key: &str, ms: f32) {
+        let ms = ms.clamp(-crate::micsync::MAX_TRIM_MS, crate::micsync::MAX_TRIM_MS);
+        if ms == 0.0 {
+            self.sh.mic_trim.lock().remove(key);
+        } else {
+            self.sh.mic_trim.lock().insert(key.to_string(), ms);
+        }
     }
 
     /// The hub's estimate of local output latency, which network
@@ -500,7 +580,11 @@ impl Engine {
         };
         let mut changed_at = self.sh.net_delay_changed.lock();
         let cur = self.sh.net_delay.get();
-        let next = crate::net::adapt_delay_with(cur, &reports, (now - *changed_at) / 1000.0, forced);
+        let frozen = if forced { -crate::net::FORCED_MAX } else { crate::net::FROZEN_MS };
+        let worst_now = reports.iter().filter(|r| r.playing && r.min_margin_ms > frozen).map(|r| r.min_margin_ms).fold(f32::INFINITY, f32::min);
+        let mut worst_since = self.sh.net_worst_since.lock();
+        let next = crate::net::adapt_delay_with(cur, &reports, (now - *changed_at) / 1000.0, forced, *worst_since);
+        *worst_since = worst_since.min(worst_now);
         if (next - cur).abs() > 0.5 {
             self.sh.net_delay.set(next);
             let worst = reports.iter().filter(|r| r.playing).map(|r| r.min_margin_ms).fold(f32::INFINITY, f32::min);
@@ -510,6 +594,8 @@ impl Engine {
                 serde_json::json!({ "was": cur.round(), "to": next.round(), "worstMarginMs": if worst.is_finite() { worst.round() } else { 0.0 } }),
             );
             *changed_at = now;
+            *worst_since = f32::INFINITY;
+            drop(worst_since);
             drop(changed_at);
             self.send(Cmd::Refresh);
         }
@@ -525,6 +611,7 @@ impl Engine {
             muted: cfg.muted,
             delay_ms: cfg.delay_ms
                 + self.sh.auto_extra.lock().get(&listener_key(id)).copied().unwrap_or(0.0)
+                + self.sh.mic_trim.lock().get(&listener_key(id)).copied().unwrap_or(0.0)
                 + if cfg.force_sync { 0.0 } else { self.sh.listeners.lock().get(id).filter(|l| l.far).map_or(0.0, |l| l.far_ms) },
             net_delay_ms: self.sh.net_delay.get(),
             name: st.listener_names.get(id).cloned().unwrap_or_default(),
@@ -632,6 +719,7 @@ impl Engine {
                     delay_ms: cfg.delay_ms,
                     measured_ms: cfg.measured_ms,
                     auto_delay_ms: auto.get(name).copied().unwrap_or(0.0),
+                    mic_trim_ms: 0.0,
                     running: l.is_some(),
                     error: if cfg.enabled { err } else { None },
                     sample_rate: rate,
@@ -684,6 +772,7 @@ impl Engine {
                 delay_ms: cfg.delay_ms,
                 measured_ms: cfg.measured_ms,
                 auto_delay_ms: auto_here,
+                mic_trim_ms: sh.mic_trim.lock().get(&listener_key(&id)).copied().unwrap_or(0.0),
                 running: net_running && cfg.enabled,
                 error: None,
                 sample_rate: crate::net::NET_RATE,
@@ -703,6 +792,8 @@ impl Engine {
             net_active: sh.net_active.load(Ordering::Relaxed),
             master_source: master,
             auto_align: settings.auto_align,
+            mic_sync: settings.mic_sync,
+            mic_sync_mic: settings.mic_sync_mic.clone(),
             global_offset_ms: sh.global_offset.get(),
             sources,
             outputs,
@@ -811,10 +902,14 @@ impl Worker {
                 cfg.delay_ms = cfg.delay_ms.clamp(MIN_DELAY_MS, MAX_DELAY_MS);
                 cfg.extra = st.outputs.get(&name).map(|o| o.extra.clone()).unwrap_or_default();
                 cfg.force_sync = st.outputs.get(&name).is_some_and(|o| o.force_sync);
+                // Volume/delay changes keep the measured lag.
+                cfg.measured_ms = st.outputs.get(&name).and_then(|o| o.measured_ms);
                 st.outputs.insert(name, cfg);
             }
             Cmd::SetMeasured(list) => {
                 for (name, lag) in list {
+                    // A fresh measurement replaces the background check's trim.
+                    self.sh.mic_trim.lock().remove(&name);
                     let o = st.outputs.entry(name).or_default();
                     o.measured_ms = Some(lag);
                     o.delay_ms = 0.0;
@@ -822,7 +917,14 @@ impl Worker {
                 st.auto_align = true;
             }
             Cmd::SetAutoAlign(on) => st.auto_align = on,
+            Cmd::SetMicSync { on, mic } => {
+                st.mic_sync = on;
+                if !mic.is_empty() {
+                    st.mic_sync_mic = mic;
+                }
+            }
             Cmd::ForgetMeasured(name) => {
+                self.sh.mic_trim.lock().remove(&name);
                 if let Some(o) = st.outputs.get_mut(&name) {
                     o.measured_ms = None;
                 }
@@ -1295,6 +1397,9 @@ impl Worker {
                     for lane in l.lock().iter() {
                         lane.sink.render_add(&mut buf, 2, NET_RATE);
                     }
+                    // Remember what was sent, by reference time: host devices
+                    // play it at due + net delay (+ their own delay).
+                    sh.reference.lock().push(due + sh.net_delay.get() as f64, &buf);
                     // Local outputs render this same audio now and are heard
                     // after their device latency plus the network wait.
                     let local_lat = {

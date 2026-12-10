@@ -93,10 +93,14 @@ pub struct Hosting {
     pub control: crate::control::Control,
     /// Automatic speaker alignment.
     pub align: Arc<crate::align::Aligner>,
+    /// Background microphone check (micsync.rs).
+    pub micsync: Arc<crate::micsync::MicSync>,
 }
 
 impl Hosting {
     pub fn new(engine: Engine, port: u16) -> Arc<Hosting> {
+        let align = crate::align::Aligner::new();
+        let micsync = crate::micsync::MicSync::start(engine.clone(), align.clone());
         Arc::new(Hosting {
             port,
             name: netif::host_name(),
@@ -109,7 +113,8 @@ impl Hosting {
             fw: Mutex::new(None),
             fw_busy: Default::default(),
             control: crate::control::Control::load(),
-            align: crate::align::Aligner::new(),
+            align,
+            micsync,
         })
     }
 

@@ -291,7 +291,17 @@ impl Aligner {
             let _ = crate::media::action(crate::media::Action::Pause, Some(id));
         }
         let rec = Arc::new(Mutex::new(Recorder { rate: 48_000, samples: Vec::new(), marks: Vec::new() }));
-        let stream = open_mic(mic, rec.clone());
+        let r2 = rec.clone();
+        let stream = open_mic(mic, move |mono, now| {
+            let mut r = r2.lock();
+            r.samples.extend_from_slice(mono);
+            let n = r.samples.len();
+            r.marks.push((n, now));
+        })
+        .map(|(st, rate)| {
+            rec.lock().rate = rate;
+            st
+        });
         let result = match stream {
             Err(e) => Err(e),
             Ok(_stream) => {
@@ -388,7 +398,9 @@ pub fn microphones() -> Vec<String> {
     cpal::default_host().input_devices().map(|d| d.filter_map(|x| x.name().ok()).collect()).unwrap_or_default()
 }
 
-fn open_mic(name: &str, rec: Arc<Mutex<Recorder>>) -> Result<cpal::Stream, String> {
+/// Open microphone `name`; `push` gets every block of mono samples with the
+/// hub time it arrived. Returns the stream (keep it alive) and its rate.
+pub fn open_mic(name: &str, mut push: impl FnMut(&[f32], f64) + Send + 'static) -> Result<(cpal::Stream, u32), String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
     let dev = host
@@ -399,37 +411,27 @@ fn open_mic(name: &str, rec: Arc<Mutex<Recorder>>) -> Result<cpal::Stream, Strin
     let cfg = dev.default_input_config().map_err(|e| format!("Can't use the microphone: {e}"))?;
     let rate = cfg.sample_rate().0;
     let ch = cfg.channels() as usize;
-    rec.lock().rate = rate;
-    let push = move |data: &[f32]| {
+    let mut mono: Vec<f32> = Vec::new();
+    let mut take = move |data: &mut dyn Iterator<Item = f32>| {
         let now = hub_ms();
-        let mut r = rec.lock();
-        r.samples.extend(data.chunks(ch).map(|f| f.iter().sum::<f32>() / ch as f32));
+        mono.clear();
+        let all: Vec<f32> = data.collect();
+        mono.extend(all.chunks(ch).map(|f| f.iter().sum::<f32>() / ch as f32));
         // This callback's last sample was captured about now (plus a fixed
         // microphone latency, which cancels out).
-        let n = r.samples.len();
-        r.marks.push((n, now));
+        push(&mono, now);
     };
     let err = |e| eprintln!("microphone error: {e}");
     let stream = match cfg.sample_format() {
-        cpal::SampleFormat::F32 => dev.build_input_stream(&cfg.config(), move |d: &[f32], _: &_| push(d), err, None),
+        cpal::SampleFormat::F32 => dev.build_input_stream(&cfg.config(), move |d: &[f32], _: &_| take(&mut d.iter().copied()), err, None),
         cpal::SampleFormat::I16 => {
-            let mut tmp = Vec::new();
-            dev.build_input_stream(
-                &cfg.config(),
-                move |d: &[i16], _: &_| {
-                    tmp.clear();
-                    tmp.extend(d.iter().map(|&x| x as f32 / 32768.0));
-                    push(&tmp)
-                },
-                err,
-                None,
-            )
+            dev.build_input_stream(&cfg.config(), move |d: &[i16], _: &_| take(&mut d.iter().map(|&x| x as f32 / 32768.0)), err, None)
         }
         other => return Err(format!("Unsupported microphone format {other:?}")),
     }
     .map_err(|e| format!("Can't open the microphone: {e}"))?;
     stream.play().map_err(|e| format!("Can't start the microphone: {e}"))?;
-    Ok(stream)
+    Ok((stream, rate))
 }
 
 #[cfg(test)]

@@ -70,6 +70,9 @@ pub fn router(engine: Engine, hosting: Arc<Hosting>) -> Router {
         .route("/api/align/apply", post(align_apply))
         .route("/api/align/auto", post(align_auto))
         .route("/api/align/forget", post(align_forget))
+        .route("/api/micsync", get(micsync_status).post(micsync_set))
+        .route("/api/micsync/curve", get(micsync_curve))
+        .route("/api/micsync/trim", post(micsync_trim))
         .layer(middleware::from_fn_with_state(hosting, guard))
         .with_state(app)
 }
@@ -97,6 +100,7 @@ fn needs_control(m: &axum::http::Method, path: &str) -> bool {
             "/api/source" | "/api/output" | "/api/master" | "/api/boost" | "/api/extra-boost" | "/api/limiter"
                 | "/api/quality" | "/api/master-source" | "/api/lane" | "/api/media" | "/api/force-sync"
                 | "/api/align/start" | "/api/align/cancel" | "/api/align/apply" | "/api/align/auto" | "/api/align/forget"
+                | "/api/micsync" | "/api/micsync/trim"
         )
 }
 
@@ -455,6 +459,42 @@ struct NameReq {
 
 async fn align_forget(State(a): State<App>, Json(r): Json<NameReq>) -> Json<Snapshot> {
     a.engine.send(Cmd::ForgetMeasured(r.name));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    Json(a.engine.snapshot())
+}
+
+/// Background microphone check (micsync.rs).
+async fn micsync_status(State(h): State<Arc<Hosting>>) -> Json<crate::micsync::MicSyncStatus> {
+    Json(h.micsync.status.lock().clone())
+}
+
+/// Debug: the last match curve around the strongest echo.
+async fn micsync_curve(State(h): State<Arc<Hosting>>) -> Json<serde_json::Value> {
+    let (at, from, per, v) = h.micsync.curve.lock().clone();
+    Json(serde_json::json!({ "at": at, "fromMs": from, "msPer": per, "values": v }))
+}
+
+#[derive(Deserialize)]
+struct TrimReq {
+    name: String,
+    ms: f32,
+}
+
+/// Set a Wi-Fi device's fine trim (0 = reset).
+async fn micsync_trim(State(a): State<App>, Json(r): Json<TrimReq>) -> Json<Snapshot> {
+    a.engine.set_mic_trim(&r.name, r.ms);
+    Json(a.engine.snapshot())
+}
+
+#[derive(Deserialize)]
+struct MicSyncReq {
+    on: bool,
+    #[serde(default)]
+    mic: String,
+}
+
+async fn micsync_set(State(a): State<App>, Json(r): Json<MicSyncReq>) -> Json<Snapshot> {
+    a.engine.send(Cmd::SetMicSync { on: r.on, mic: r.mic });
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     Json(a.engine.snapshot())
 }

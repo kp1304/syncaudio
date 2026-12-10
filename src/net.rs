@@ -172,11 +172,15 @@ pub const FORCED_MAX_RAISE: f32 = 1000.0;
 
 #[cfg(test)]
 pub fn adapt_delay(current: f32, reports: &[ListenerStats], quiet_for_s: f64) -> f32 {
-    adapt_delay_with(current, reports, quiet_for_s, false)
+    adapt_delay_with(current, reports, quiet_for_s, false, f32::INFINITY)
 }
 
 /// `forced`: a force-synced far listener is among `reports`.
-pub fn adapt_delay_with(current: f32, reports: &[ListenerStats], quiet_for_s: f64, forced: bool) -> f32 {
+/// `worst_since_change`: the smallest margin any listener reported since the
+/// delay last changed. Lowering looks at that, not just this report: Wi-Fi
+/// that freezes every 20 s looks calm between freezes, and lowering then
+/// would only bring the stutter back.
+pub fn adapt_delay_with(current: f32, reports: &[ListenerStats], quiet_for_s: f64, forced: bool, worst_since_change: f32) -> f32 {
     let (max, max_raise, frozen) =
         if forced { (FORCED_MAX, FORCED_MAX_RAISE, -FORCED_MAX) } else { (DELAY_MAX, MAX_RAISE, FROZEN_MS) };
     // A listener seconds behind isn't on a slow network: its page was frozen
@@ -197,12 +201,12 @@ pub fn adapt_delay_with(current: f32, reports: &[ListenerStats], quiet_for_s: f6
         // Make room for the shortfall plus a safety margin (bounded, so one
         // wild report can't push the delay to the maximum).
         current + (60.0 - worst).clamp(50.0, max_raise)
-    } else if worst > LOWER_MARGIN_MS && quiet_for_s > LOWER_AFTER_S {
+    } else if worst.min(worst_since_change) > LOWER_MARGIN_MS && quiet_for_s > LOWER_AFTER_S {
         // Every change is a tiny jump for the listeners, so only lower the
         // delay after a long calm stretch with lots of time to spare; in
         // bigger steps when there's far more than needed (e.g. after a slow
         // device left), so it doesn't take hours to come back down.
-        current - ((worst - LOWER_MARGIN_MS) / 2.0).clamp(25.0, 150.0)
+        current - ((worst.min(worst_since_change) - LOWER_MARGIN_MS) / 2.0).clamp(25.0, 150.0)
     } else {
         current
     };
@@ -242,8 +246,8 @@ mod tests {
         let far = [ListenerStats { min_margin_ms: -1400.0, late: 5, playing: true, ..Default::default() }];
         // Normally ignored as "frozen"; forced, it raises in a big step.
         assert_eq!(adapt_delay(1500.0, &far, 5.0), 1500.0);
-        assert_eq!(adapt_delay_with(1500.0, &far, 5.0, true), 2500.0);
-        assert_eq!(adapt_delay_with(5800.0, &far, 5.0, true), FORCED_MAX);
+        assert_eq!(adapt_delay_with(1500.0, &far, 5.0, true, f32::INFINITY), 2500.0);
+        assert_eq!(adapt_delay_with(5800.0, &far, 5.0, true, f32::INFINITY), FORCED_MAX);
     }
 
     #[test]
@@ -334,5 +338,20 @@ mod tests {
     fn idle_listeners_dont_count() {
         let idle = ListenerStats { min_margin_ms: -500.0, late: 9, playing: false, ..Default::default() };
         assert_eq!(adapt_delay(300.0, &[idle], 60.0), 300.0);
+    }
+
+    /// Wi-Fi that freezes every ~20 s: the delay rises to cover the freeze
+    /// and stays there, instead of sliding back down between freezes.
+    #[test]
+    fn periodic_wifi_freezes_keep_the_delay_up() {
+        let calm = [r(700.0, 0)];
+        // A freeze 2 min ago (margin -190 ms) still counts…
+        assert_eq!(adapt_delay_with(550.0, &calm, LOWER_AFTER_S + 1.0, false, -190.0), 550.0);
+        // …a freeze that just used most of the spare time too…
+        assert_eq!(adapt_delay_with(550.0, &calm, LOWER_AFTER_S + 1.0, false, 120.0), 550.0);
+        // …but after a long stretch with lots to spare it comes down.
+        assert_eq!(adapt_delay_with(550.0, &calm, LOWER_AFTER_S + 1.0, false, 600.0), 400.0);
+        // A 490 ms freeze with 300 ms of buffer raises it in one step.
+        assert_eq!(adapt_delay(300.0, &[r(-190.0, 4)], 5.0), 300.0 + MAX_RAISE);
     }
 }

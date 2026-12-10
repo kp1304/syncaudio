@@ -143,6 +143,10 @@ pub struct Settings {
     /// Use the measured lags: outputs wait for the slowest one that's
     /// connected right now, and go back to normal when it's gone.
     pub auto_align: bool,
+    /// Keep Wi-Fi devices in step with the host's speakers by listening to
+    /// the music with a microphone (micsync.rs), and which microphone.
+    pub mic_sync: bool,
+    pub mic_sync_mic: String,
 }
 
 impl Default for Settings {
@@ -160,6 +164,8 @@ impl Default for Settings {
             listener_names: BTreeMap::new(),
             networks: BTreeMap::new(),
             auto_align: true,
+            mic_sync: false,
+            mic_sync_mic: String::new(),
         }
     }
 }

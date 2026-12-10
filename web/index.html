@@ -361,6 +361,13 @@
     <label class="switch" title="Use the measured lags"><input type="checkbox" id="autoSw"><span></span></label>
     <span><b>Follow measured lags</b> <span class="sub">— outputs wait for the slowest measured device that's connected (e.g. Bluetooth headphones), and go back to normal when it disconnects.</span></span>
   </div>
+  <div class="autobar small ctrl" id="micBar" hidden>
+    <label class="switch" title="Listen with the microphone while music plays"><input type="checkbox" id="micSw"><span></span></label>
+    <span style="flex:1;min-width:0"><b>Keep Wi-Fi devices in sync by microphone</b>
+      <span class="sub" id="micWhat">— listens to the music in the room now and then, and gently corrects Wi-Fi devices so they stay in step with this PC's speakers. Nothing is recorded or sent.</span>
+      <span id="micLine" style="display:block;margin-top:2px"></span></span>
+    <select id="micPick" hidden title="Microphone"></select>
+  </div>
   <p class="sub small" id="offsetNote" hidden style="margin:-4px 0 10px"></p>
   <div class="grid ctrl" id="outputs"></div>
   <p class="sub small" style="margin-top:12px">A device you capture as a source plays normally and can't also be an output (that would echo).
@@ -973,6 +980,12 @@ function renderOutputs(outputs) {
       }
     });
   });
+  const anyWifi = outputs.some(o => o.kind === "network");
+  // Parked: in a room with a Bluetooth speaker the webcam couldn't time it
+  // precisely enough (see micsync.rs). Shown only if it was switched on.
+  $("#micBar").hidden = !(MIC_SYNC_UI && anyWifi) && !state.mic_sync;
+  if (!busy.has("mic-sync")) $("#micSw").checked = !!state.mic_sync;
+  if (state.mic_sync && !micTimer) pollMicSync();
   const anyMeasured = outputs.some(o => o.measured_ms != null);
   $("#autoBar").hidden = !anyMeasured;
   if (!busy.has("auto-align")) $("#autoSw").checked = !!state.auto_align;
@@ -1384,6 +1397,62 @@ $("#autoSw").onchange = async e => {
   hold("auto-align", 2000);
   try { applyState(await api("/api/align/auto", { on: e.target.checked })); } catch {}
 };
+/* ---------- background microphone sync ---------- */
+const MIC_SYNC_UI = false; // parked for now
+let micTimer = null, micList = null;
+async function micListLoad() {
+  if (micList) return micList;
+  try { micList = (await api("/api/align")).microphones || []; } catch { micList = []; }
+  const sel = $("#micPick");
+  sel.innerHTML = "";
+  for (const m of micList) { const o = document.createElement("option"); o.value = o.textContent = m; sel.append(o); }
+  sel.hidden = micList.length < 2;
+  return micList;
+}
+function renderMicSync(m) {
+  const line = $("#micLine");
+  if (!m.on) { line.textContent = ""; $("#micWhat").hidden = false; return; }
+  $("#micWhat").hidden = true;
+  if (m.mic && $("#micPick").value !== m.mic) $("#micPick").value = m.mic;
+  const parts = [];
+  if (m.state === "error") parts.push(`<span style="color:var(--bad)">${esc(m.message)}</span>`);
+  else if (m.state !== "listening") parts.push(`<span class="sub">${esc(m.message)}</span>`);
+  else {
+    for (const d of m.devices) {
+      let t;
+      if (d.state === "not heard") t = `can't hear it — move it closer to the microphone or turn it up`;
+      else if (d.state !== "tracking" || d.gap_ms == null) t = "finding it…";
+      else if (Math.abs(d.gap_ms) <= 1) t = `<span style="color:var(--ok)">in sync</span> (${Math.abs(d.gap_ms).toFixed(1)} ms)`;
+      else t = `${Math.abs(d.gap_ms).toFixed(1)} ms ${d.gap_ms > 0 ? "early" : "late"}, correcting`;
+      const trim = Math.abs(d.trim_ms) >= 0.5 ? ` · adjusted ${d.trim_ms > 0 ? "+" : ""}${d.trim_ms.toFixed(1)} ms` : "";
+      parts.push(`<b>${esc(d.label)}</b>: ${t}${trim}`);
+    }
+    if (m.message) parts.push(`<span class="sub">${esc(m.message)}</span>`);
+    else if (m.last_ok_ago_ms != null) parts.push(`<span class="sub">checked ${Math.max(1, Math.round(m.last_ok_ago_ms / 1000))} s ago</span>`);
+  }
+  line.innerHTML = "🎙 " + parts.join(" · ");
+}
+async function pollMicSync() {
+  clearTimeout(micTimer);
+  try {
+    const m = await api("/api/micsync");
+    renderMicSync(m);
+    micTimer = m.on ? setTimeout(pollMicSync, 2000) : null;
+  } catch { micTimer = setTimeout(pollMicSync, 4000); }
+}
+$("#micSw").onchange = async e => {
+  hold("mic-sync", 2000);
+  const list = await micListLoad();
+  const mic = $("#micPick").value || list[0] || "";
+  if (e.target.checked && !list.length) { e.target.checked = false; uiAlert("No microphone found on this PC.", "Can't listen"); return; }
+  try { applyState(await api("/api/micsync", { on: e.target.checked, mic })); } catch {}
+  pollMicSync();
+};
+$("#micPick").onchange = async e => {
+  try { applyState(await api("/api/micsync", { on: $("#micSw").checked, mic: e.target.value })); } catch {}
+};
+micListLoad();
+
 const alignDlg = $("#alignDlg");
 let alignTimer = null;
 function renderAlign(a) {
