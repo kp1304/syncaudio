@@ -102,6 +102,25 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.page_settings).visibility = if (id == R.id.tab_settings) View.VISIBLE else View.GONE
         if (id == R.id.tab_hub) loadDashboard()
         if (id == R.id.tab_settings) showSettings()
+        showMini()
+    }
+
+    /** Hub and Settings: a strip saying this phone is listening (tap: Listen tab). */
+    private fun showMini() {
+        val s = Status.current
+        val on = s.state != "off" && tabs.selectedItemId != R.id.tab_listen
+        val mini = findViewById<View>(R.id.mini)
+        mini.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) return
+        val synced = s.state == "playing"
+        findViewById<View>(R.id.mini_dot).backgroundTintList =
+            ColorStateList.valueOf(getColor(if (synced) R.color.ok else R.color.warn))
+        val np = Status.media
+        findViewById<TextView>(R.id.mini_title).text = "Listening on this phone"
+        findViewById<TextView>(R.id.mini_sub).text = listOfNotNull(
+            if (synced) String.format(Locale.US, "In sync · %.0f ms", s.rttMs) else s.state.replaceFirstChar { it.uppercase() } + "…",
+            np.title.takeIf { it.isNotEmpty() },
+        ).joinToString(" · ")
     }
 
     private fun service(action: String) = Intent(this, PlayerService::class.java).setAction(action)
@@ -145,6 +164,8 @@ class MainActivity : AppCompatActivity() {
                 if (a == null) pickHub() else play(Hub(Prefs.lastHubName(this) ?: a, a))
             }
         }
+        findViewById<View>(R.id.mini).setOnClickListener { tabs.selectedItemId = R.id.tab_listen }
+        findViewById<MaterialButton>(R.id.mini_stop).setOnClickListener { startService(service(PlayerService.ACTION_STOP)) }
         findViewById<View>(R.id.details_toggle).setOnClickListener { showDetails = !showDetails; show() }
     }
 
@@ -155,6 +176,7 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun show() {
+        showMini()
         val s = Status.current
         val on = s.state != "off"
         val np = Status.media

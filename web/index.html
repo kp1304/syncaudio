@@ -17,7 +17,7 @@
             --line: #2b2f38; --accent: #6d93ff; --ok: #3cc47a; --warn: #e3a23b; --bad: #ff6b6b;
             --warn-bg: #2a2214; }
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { padding: 0 clamp(12px, 1.6vw, 28px) 32px; }
@@ -293,6 +293,20 @@
     .dash > .col:not(:has(> .panel:not(.sec-hide):not([hidden]))) { display: none; }
     .dash { margin-top: 10px; }
   }
+  /* Connection on phones: a green dot by the title, an amber bar only when it's lost. */
+  .linkbar, .hubline, .footcredit { display: none; }
+  @media (max-width: 700px) { .hubline { display: block; } .footcredit { display: block; text-align: center; margin-top: 24px; } }
+  @media (max-width: 700px) {
+    #conn { display: none; }
+    header.topbar { grid-template-columns: 1fr; }
+    .topbar .tb-right:not(:has(> :not([hidden]):not(#conn):not(#resetLayout))) { display: none; }
+    .topbar .credit:not(.footcredit) { display: none; }
+    .hubline { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .hubline:empty { display: none; }
+    body.link-bad .hubline { color: var(--warn); }
+    body.link-bad .linkbar { display: block; grid-column: 1 / -1; padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; text-align: center;
+      color: var(--warn); background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); }
+  }
   /* Inside the Android app, which plays on the phone itself. */
   body.inapp .panel[data-panel="here"] { display: none !important; }
 
@@ -322,7 +336,8 @@
   .showoffBtn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .showoffBtn .plus { font-size: 18px; line-height: 1; }
   .showoffBtn .sub { font-weight: 400; }
-  #sources > .grp { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 4px 0 -4px; }
+  .grid.hason:not(.showoff) > .grp { display: none; }
+  #sources > .grp, #outputs > .grp { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 4px 0 -4px; }
 
   dialog.badglow[open] { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad), 0 0 28px 4px color-mix(in srgb, var(--bad) 45%, transparent), 0 18px 50px rgba(0,0,0,.45); }
   .dlginfo { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
@@ -337,13 +352,14 @@
 <main>
   <header class="topbar">
     <p class="sub small tb-left">Sound from the host, played on several outputs at once. <span id="hostLine"></span></p>
-    <div class="tb-mid"><h1>SyncAudio</h1><div class="credit">made by dejunkyp<a id="supportLink" hidden target="_blank" rel="noopener"> · ♥ Support SyncAudio</a></div></div>
+    <div class="tb-mid"><h1>SyncAudio</h1><div class="credit">made by dejunkyp<a id="supportLink" hidden target="_blank" rel="noopener"> · ♥ Support SyncAudio</a></div><div class="hubline" id="hubLine"></div></div>
     <div class="tb-right">
       <button type="button" class="btn primary" id="installTop" hidden title="Run from a fixed place, start with Windows, add a Start menu shortcut, and uninstall from Settings › Apps">Install on this PC</button>
       <a class="btn" id="diagBtn" href="/diag" hidden>Diagnostics <span class="count" id="diagSum" hidden></span></a>
       <button type="button" id="resetLayout" class="linkbtn" title="Put every panel back where it started">Reset layout</button>
       <span id="conn" class="tag">connecting…</span>
     </div>
+    <div class="linkbar" id="linkBar">Can't reach the hub — reconnecting…</div>
     <nav class="sectabs" id="secTabs" role="tablist">
       <button type="button" role="tab" data-sec="now">Now playing</button>
       <button type="button" role="tab" data-sec="outputs">Outputs</button>
@@ -866,16 +882,7 @@ function renderSources(sources) {
     $(".det", el).hidden = !s.running;
     const err = $(".err", el); err.hidden = !s.error; err.textContent = s.error || "";
   });
-  const box = $("#sources");
-  box.querySelectorAll(".grp").forEach(g => g.remove());
-  const label = (before, text) => {
-    const g = document.createElement("div");
-    g.className = "grp"; g.textContent = text;
-    box.insertBefore(g, before);
-  };
-  const firstOn = box.querySelector(".card:not(.off)"), firstOff = box.querySelector(".card.off");
-  if (firstOn && firstOff) label(firstOn, "In use");
-  if (firstOff && !document.body.classList.contains("readonly")) label(firstOff, "Not in use — tap one to turn it on");
+  groupLabels($("#sources"));
 }
 
 /* Keep a list of cards in step with data, reusing existing cards. */
@@ -900,6 +907,19 @@ function openSettings(el, on) {
 }
 $("#sheetBg").onclick = () => openSettings(null, false);
 document.addEventListener("keydown", e => { if (e.key === "Escape") openSettings(null, false); });
+
+/* "In use" and "Not in use" labels between the cards. */
+function groupLabels(box) {
+  box.querySelectorAll(".grp").forEach(g => g.remove());
+  const label = (before, text) => {
+    const g = document.createElement("div");
+    g.className = "grp"; g.textContent = text;
+    box.insertBefore(g, before);
+  };
+  const firstOn = box.querySelector(".card:not(.off)"), firstOff = box.querySelector(".card.off");
+  if (firstOn && firstOff) label(firstOn, "In use");
+  if (firstOff && !document.body.classList.contains("readonly")) label(firstOff, "Not in use — tap one to turn it on");
+}
 
 /* Switched-off devices: once one is on, the rest hide behind one line. */
 function foldOff(box, btn, offCount, anyOn, word) {
@@ -976,7 +996,8 @@ function renderOutputs(outputs) {
   // Auto-sort: in use (switched on and working, or a Wi-Fi device that pressed
   // Play) first, then switched on but not working, then off. Not by "sound
   // right now", or cards would jump around whenever the music pauses.
-  const rank = o => !o.enabled ? 0 : (o.net ? o.net.playing : o.running && !o.error) ? 1 : 2;
+  // Then the ones not in use, under a label (as in Sources).
+  const rank = o => !o.enabled ? 2 : (o.net ? o.net.playing : o.running && !o.error) ? 0 : 1;
   const list = outputs.filter(o => !o.is_source).map((o, i) => [o, i])
     .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   const names = new Set(list.map(o => o.name));
@@ -1084,6 +1105,7 @@ function renderOutputs(outputs) {
       }
     });
   });
+  groupLabels(box);
   foldOff(box, $("#outputsOff"), list.filter(o => !o.enabled).length, list.some(o => o.enabled), "output");
   const anyWifi = outputs.some(o => o.kind === "network");
   // Experimental (see micsync.rs): only when switched on in the panel.
@@ -1222,6 +1244,7 @@ requestAnimationFrame(animateMeters);
 /* ---------- host & networks ---------- */
 function renderNets(h) {
   $("#hostLine").textContent = h.is_host ? `This device is the host (${h.name}).` : `Host: ${h.name}.`;
+  hubName = h.name; showLink(!document.body.classList.contains("link-bad"));
   $("#netSec").hidden = !h.is_host;
   if (!h.is_host) return;
   const box = $("#nets");
@@ -1562,6 +1585,9 @@ pollMedia();
 // Donation page (GitHub Sponsors, Ko-fi…). Leave empty to hide the link.
 const SUPPORT_URL = "https://ko-fi.com/dejunkyp";
 if (SUPPORT_URL) { const a = $("#supportLink"); a.href = SUPPORT_URL; a.hidden = false; }
+// Phones: the credit moves from the header to the foot of the page.
+{ const f = document.createElement("div"); f.className = "credit footcredit"; f.innerHTML = $(".topbar .credit").innerHTML;
+  $("a", f)?.removeAttribute("id"); $("main").append(f); }
 
 /* ---------- automatic alignment ---------- */
 $("#autoSw").onchange = async e => {
@@ -1788,11 +1814,22 @@ async function poll() {
     renderOutputs(state.outputs);
     renderInUse(state.outputs);
     const c = $("#conn"); c.textContent = "connected"; c.className = "tag ok";
+    linkFails = 0; showLink(true);
   } catch (e) {
     console.error(e);
     const c = $("#conn"); c.textContent = "hub not reachable"; c.className = "tag bad";
+    // One missed poll is normal on Wi-Fi: only say so after two.
+    if (++linkFails >= 2) showLink(false);
   }
   setTimeout(poll, quiet ? 3000 : 700);
+}
+/* Phones and the app: a dot by the title while connected, a bar when not. */
+var linkFails = 0, hubName;  // hubName comes from the host info, which may arrive first
+function showLink(ok) {
+  document.body.classList.toggle("link-ok", ok);
+  document.body.classList.toggle("link-bad", !ok);
+  const n = hubName || "the hub";
+  $("#hubLine").textContent = ok ? `Connected to ${n}` : `Reconnecting to ${n}…`;
 }
 applyBoost(boost);
 poll();
