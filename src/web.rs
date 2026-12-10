@@ -73,6 +73,8 @@ pub fn router(engine: Engine, hosting: Arc<Hosting>) -> Router {
         .route("/api/micsync", get(micsync_status).post(micsync_set))
         .route("/api/micsync/curve", get(micsync_curve))
         .route("/api/micsync/trim", post(micsync_trim))
+        .route("/api/micsync/fix", post(micsync_fix))
+        .route("/api/experimental", post(set_experimental))
         .layer(middleware::from_fn_with_state(hosting, guard))
         .with_state(app)
 }
@@ -100,7 +102,7 @@ fn needs_control(m: &axum::http::Method, path: &str) -> bool {
             "/api/source" | "/api/output" | "/api/master" | "/api/boost" | "/api/extra-boost" | "/api/limiter"
                 | "/api/quality" | "/api/master-source" | "/api/lane" | "/api/media" | "/api/force-sync"
                 | "/api/align/start" | "/api/align/cancel" | "/api/align/apply" | "/api/align/auto" | "/api/align/forget"
-                | "/api/micsync" | "/api/micsync/trim"
+                | "/api/micsync" | "/api/micsync/trim" | "/api/micsync/fix" | "/api/experimental"
         )
 }
 
@@ -486,15 +488,27 @@ async fn micsync_trim(State(a): State<App>, Json(r): Json<TrimReq>) -> Json<Snap
     Json(a.engine.snapshot())
 }
 
+/// "Fix it": apply a device's latest measured gap now.
+async fn micsync_fix(State(a): State<App>, Json(r): Json<NameReq>) -> StatusCode {
+    a.hosting.micsync.fix_now(&r.name);
+    StatusCode::ACCEPTED
+}
+
+async fn set_experimental(State(a): State<App>, Json(r): Json<OnReq>) -> Json<Snapshot> {
+    a.engine.send(Cmd::SetExperimental(r.on));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    Json(a.engine.snapshot())
+}
+
 #[derive(Deserialize)]
 struct MicSyncReq {
-    on: bool,
+    mode: String,
     #[serde(default)]
     mic: String,
 }
 
 async fn micsync_set(State(a): State<App>, Json(r): Json<MicSyncReq>) -> Json<Snapshot> {
-    a.engine.send(Cmd::SetMicSync { on: r.on, mic: r.mic });
+    a.engine.send(Cmd::SetMicSync { mode: r.mode, mic: r.mic });
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     Json(a.engine.snapshot())
 }

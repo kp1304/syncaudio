@@ -1,9 +1,21 @@
 //! Notification-area (tray) icon: SyncAudio runs without a window. Click the
 //! icon to open the page; right-click for Open / Quit.
 
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU16, Ordering};
 
 static PORT: AtomicU16 = AtomicU16::new(8787);
+/// The tray's hidden window, once it exists (0 = not yet).
+static HWND_: AtomicIsize = AtomicIsize::new(0);
+
+/// Pop up a Windows notification from the tray icon (any thread).
+pub fn notify(title: &str, text: &str) {
+    #[cfg(windows)]
+    unsafe {
+        imp::balloon(title, text)
+    }
+    #[cfg(not(windows))]
+    let _ = (title, text);
+}
 
 /// Open the SyncAudio page in the default browser.
 pub fn open_page(port: u16) {
@@ -33,7 +45,7 @@ mod imp {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Shell::{
-        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -72,6 +84,22 @@ mod imp {
             copy(&mut nid.szInfo, "It keeps running here in the taskbar corner. Click the icon to open it, right-click to quit.");
         }
         Shell_NotifyIconW(NIM_ADD, &nid);
+    }
+
+    pub unsafe fn balloon(title: &str, text: &str) {
+        let h = HWND_.load(Ordering::Relaxed);
+        if h == 0 {
+            return;
+        }
+        let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+        nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        nid.hWnd = h as HWND;
+        nid.uID = 1;
+        nid.uFlags = NIF_INFO;
+        nid.dwInfoFlags = NIIF_INFO;
+        copy(&mut nid.szInfoTitle, title);
+        copy(&mut nid.szInfo, text);
+        Shell_NotifyIconW(NIM_MODIFY, &nid);
     }
 
     unsafe fn remove_icon(hwnd: HWND) {
@@ -136,6 +164,7 @@ mod imp {
             return;
         }
         add_icon(hwnd, true);
+        HWND_.store(hwnd as isize, Ordering::Relaxed);
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             TranslateMessage(&msg);

@@ -44,8 +44,10 @@ pub enum Cmd {
     /// goes back to 0, since the lags now line them up.
     SetMeasured(Vec<(String, f32)>),
     SetAutoAlign(bool),
-    /// Background microphone check on/off, with this microphone.
-    SetMicSync { on: bool, mic: String },
+    /// Background microphone check mode ("off", "measure", "auto"), with
+    /// this microphone (empty = keep).
+    SetMicSync { mode: String, mic: String },
+    SetExperimental(bool),
     /// Forget an output's measured lag.
     ForgetMeasured(String),
 }
@@ -215,8 +217,9 @@ pub struct Snapshot {
     /// Extra delay added to everything so no source has to play "early".
     /// Measured lags are in use (see Settings::auto_align).
     pub auto_align: bool,
-    /// Background microphone check: on, and which microphone.
-    pub mic_sync: bool,
+    /// Experimental features shown; microphone check mode and microphone.
+    pub experimental: bool,
+    pub mic_sync_mode: String,
     pub mic_sync_mic: String,
     pub global_offset_ms: f32,
     pub sources: Vec<SourceInfo>,
@@ -455,10 +458,11 @@ impl Engine {
         self.sh.reference.lock().get(from, len_ms, rate)
     }
 
-    /// Background microphone check: (on, microphone name).
-    pub fn mic_sync_setting(&self) -> (bool, String) {
+    /// Background microphone check: (mode, microphone name).
+    pub fn mic_sync_setting(&self) -> (String, String) {
         let st = self.sh.settings.lock();
-        (st.mic_sync, st.mic_sync_mic.clone())
+        let mode = if st.experimental { st.mic_sync_mode.clone() } else { "off".into() };
+        (mode, st.mic_sync_mic.clone())
     }
 
     /// Current fine trim of a Wi-Fi output (ms).
@@ -792,7 +796,8 @@ impl Engine {
             net_active: sh.net_active.load(Ordering::Relaxed),
             master_source: master,
             auto_align: settings.auto_align,
-            mic_sync: settings.mic_sync,
+            experimental: settings.experimental,
+            mic_sync_mode: settings.mic_sync_mode.clone(),
             mic_sync_mic: settings.mic_sync_mic.clone(),
             global_offset_ms: sh.global_offset.get(),
             sources,
@@ -917,8 +922,14 @@ impl Worker {
                 st.auto_align = true;
             }
             Cmd::SetAutoAlign(on) => st.auto_align = on,
-            Cmd::SetMicSync { on, mic } => {
-                st.mic_sync = on;
+            Cmd::SetExperimental(on) => {
+                st.experimental = on;
+                if !on {
+                    st.mic_sync_mode = "off".into();
+                }
+            }
+            Cmd::SetMicSync { mode, mic } => {
+                st.mic_sync_mode = if matches!(mode.as_str(), "measure" | "auto") { mode } else { "off".into() };
                 if !mic.is_empty() {
                     st.mic_sync_mic = mic;
                 }
