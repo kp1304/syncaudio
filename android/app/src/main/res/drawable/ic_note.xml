@@ -1,6 +1,12 @@
+<!-- Notification icon: the logo's symbol, white. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M12,3v10.55A4,4 0,1 0,14 17V7h4V3h-6z" />
+    android:viewportWidth="200" android:viewportHeight="200">
+    <group android:scaleX="1.25" android:scaleY="1.25" android:translateX="-25" android:translateY="-25">
+        <path android:pathData="M100 100 C110 84 132 84 132 100 C132 116 110 116 100 100 C90 84 68 84 68 100 C68 116 90 116 100 100 Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="8" android:strokeLineJoin="round" />
+        <path android:pathData="M70 90 H58 L40 74 V126 L58 110 H70 Z" android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" />
+        <path android:pathData="M130 90 H142 L160 74 V126 L142 110 H130 Z" android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" />
+        <path android:pathData="M28 88 a18 18 0 0 0 0 24" android:strokeColor="#FFFFFFFF" android:strokeWidth="8" android:strokeLineCap="round" />
+        <path android:pathData="M172 88 a18 18 0 0 1 0 24" android:strokeColor="#FFFFFFFF" android:strokeWidth="8" android:strokeLineCap="round" />
+    </group>
 </vector>

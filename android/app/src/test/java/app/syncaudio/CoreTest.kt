@@ -217,3 +217,27 @@ class DiscoveryTest {
         assertNotNull(Discovery.normalize("pc"))
     }
 }
+
+class HubApiTest {
+    @Test
+    fun readsTheCurrentPlayer() {
+        val np = NowPlaying.parse(
+            """{"apps":[{"id":"chrome","app":"Edge","kind":"tab","title":"Too Sweet","artist":"Hozier","playing":true,
+               "can_play_pause":true,"can_next":true,"can_previous":false,"current":true},
+               {"id":"spotify","app":"Spotify","title":"Other","playing":false}]}""",
+        )
+        assertEquals(NowPlaying(true, "Too Sweet", "Hozier", "Edge", true, true, false), np)
+        assertEquals(NowPlaying(), NowPlaying.parse("""{"apps":[]}"""))
+    }
+
+    @Test
+    fun readsControlRights() {
+        val allowed = ControlState.parse("""{"mode":"approved","is_host":false,"can_control":true,"standing":"allowed"}""")
+        assertTrue(allowed.canControl && !allowed.canAsk)
+        val ask = ControlState.parse("""{"mode":"approved","can_control":false,"standing":"can_ask"}""")
+        assertTrue(ask.canAsk && !ask.waiting)
+        assertTrue(ControlState.parse("""{"mode":"approved","can_control":false,"standing":"waiting"}""").waiting)
+        val listen = ControlState.parse("""{"mode":"listen_only","can_control":false,"standing":"listen_only"}""")
+        assertTrue(!listen.canAsk && !listen.canControl)
+    }
+}

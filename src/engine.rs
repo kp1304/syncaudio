@@ -36,6 +36,8 @@ pub enum Cmd {
     /// Re-check everything now (a listener joined/left, network delay changed).
     Refresh,
     SetListenerName { id: String, name: String },
+    /// A listener changed its own volume (from the phone app).
+    SetListenerVolume { id: String, volume: f32, muted: bool },
     /// Switch a network connection on/off for other devices.
     SetNetwork { name: String, on: bool },
     /// Keep a far-away listener in sync with the room (see OutputSettings).
@@ -986,6 +988,13 @@ impl Worker {
             Cmd::Refresh => {}
             Cmd::SetListenerName { id, name } => {
                 st.listener_names.insert(id, name.chars().take(60).collect());
+            }
+            Cmd::SetListenerVolume { id, volume, muted } => {
+                // Only a listener the hub knows (it connected before).
+                if let Some(o) = st.outputs.get_mut(&listener_key(&id)) {
+                    o.volume = volume.clamp(0.0, max);
+                    o.muted = muted;
+                }
             }
             Cmd::SetNetwork { name, on } => {
                 st.networks.insert(name, on);

@@ -678,6 +678,9 @@ enum FromListener {
     Ping { t: f64 },
     Stats(crate::net::ListenerStats),
     Name { name: String },
+    /// Its own volume (the phone app's slider). A listener can only change
+    /// itself: this arrives on its own connection.
+    Volume { volume: f32, #[serde(default)] muted: bool },
     /// Stutter diagnostics (see Diag in listen.js).
     Diag(serde_json::Value),
 }
@@ -736,6 +739,10 @@ async fn listener_session(socket: axum::extract::ws::WebSocket, e: Engine, h: Ar
                     }
                     Ok(FromListener::Stats(s)) => e.listener_report(&id, s),
                     Ok(FromListener::Name { name }) => e.send(Cmd::SetListenerName { id: id.clone(), name }),
+                    Ok(FromListener::Volume { volume, muted }) if volume.is_finite() => {
+                        e.send(Cmd::SetListenerVolume { id: id.clone(), volume, muted });
+                    }
+                    Ok(FromListener::Volume { .. }) => {}
                     Ok(FromListener::Diag(v)) => crate::diag::listener_report(&id, &name, v),
                     Err(_) => {}
                 },
@@ -766,4 +773,18 @@ async fn listener_session(socket: axum::extract::ws::WebSocket, e: Engine, h: Ar
         }
     }
     e.listener_disconnect(&id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FromListener;
+
+    #[test]
+    fn listener_can_send_its_own_volume() {
+        let m: FromListener = serde_json::from_str(r#"{"type":"volume","volume":0.6,"muted":true}"#).unwrap();
+        assert!(matches!(m, FromListener::Volume { volume, muted: true } if (volume - 0.6).abs() < 1e-6));
+        let m: FromListener = serde_json::from_str(r#"{"type":"volume","volume":1}"#).unwrap();
+        assert!(matches!(m, FromListener::Volume { muted: false, .. }));
+        assert!(serde_json::from_str::<FromListener>(r#"{"type":"volume"}"#).is_err());
+    }
 }

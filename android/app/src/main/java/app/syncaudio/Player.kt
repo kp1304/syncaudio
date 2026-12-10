@@ -26,6 +26,9 @@ data class PlayerStatus(
     val underruns: Int = 0,
     val jumps: Int = 0,
     val codec: String = "",
+    /** This phone's volume on the hub (0–1, more with boost) and mute. */
+    val volume: Float = 1f,
+    val muted: Boolean = false,
 )
 
 /**
@@ -102,6 +105,17 @@ class Player(
         onStatus(PlayerStatus("off"))
     }
 
+    /** Change this phone's volume on the hub (applied here at once). */
+    fun setVolume(v: Float, mute: Boolean) {
+        volume = v
+        muted = mute
+        // Ignore the hub's echo of the old value for a moment.
+        volumeSetAt = nowMs()
+        send(JSONObject().put("type", "volume").put("volume", v.toDouble()).put("muted", mute))
+    }
+
+    @Volatile private var volumeSetAt = 0.0
+
     fun rename(newName: String) {
         name = newName
         send(JSONObject().put("type", "name").put("name", newName))
@@ -152,8 +166,10 @@ class Player(
             "pong" -> clock.onPong(m.getDouble("t"), m.getDouble("hub"), nowMs())
             "config" -> {
                 enabled = m.optBoolean("enabled", true)
-                volume = m.optDouble("volume", 1.0).toFloat()
-                muted = m.optBoolean("muted", false)
+                if (nowMs() - volumeSetAt > 1500) {
+                    volume = m.optDouble("volume", 1.0).toFloat()
+                    muted = m.optBoolean("muted", false)
+                }
                 delayMs = m.optDouble("delay_ms", 0.0)
                 netDelayMs = m.optDouble("net_delay_ms", 0.0)
             }
@@ -216,7 +232,7 @@ class Player(
         }
         return PlayerStatus(
             state, clock.rtt, core.errMs, aheadMs, netDelayMs, core.underruns, core.jumps,
-            if (decoder != null) "opus" else "pcm",
+            if (decoder != null) "opus" else "pcm", volume, muted,
         )
     }
 
