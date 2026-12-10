@@ -36,6 +36,9 @@ async fn main() -> anyhow::Result<()> {
         return install::uninstall(quiet);
     }
 
+    // Clean up after an install that was deleted by hand.
+    install::repair_leftovers();
+
     // Already running: just open its page instead of starting a second copy.
     if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), std::time::Duration::from_millis(500)).is_ok() {
         tray::open_page(port);

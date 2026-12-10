@@ -287,7 +287,9 @@ async fn start_install(State(h): State<Arc<Hosting>>, ConnectInfo(c): ConnectInf
     if !h.is_host(&c) {
         return StatusCode::FORBIDDEN;
     }
-    match std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg("--install").spawn()) {
+    // The page already asked; the installer runs without pop-ups of its own
+    // (they would open behind the browser).
+    match std::env::current_exe().and_then(|exe| std::process::Command::new(exe).args(["--install", "--quiet"]).spawn()) {
         Ok(_) => StatusCode::ACCEPTED,
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }

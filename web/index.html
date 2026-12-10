@@ -53,6 +53,8 @@
   .panel > h2 .ptitle { cursor: pointer; }
   .panel > h2 .fold { border: 0; background: none; padding: 0 4px; color: var(--muted); margin-left: auto; font-size: 13px; transition: transform .15s; }
   .panel > h2 #alignBtn + .fold { margin-left: 6px; }
+  /* Long headings wrap: keep the fold arrow on the first line, like the rest. */
+  .panel > h2 .fold { align-self: flex-start; }
   .panel.folded > h2 .fold { transform: rotate(-90deg); }
   .panel.folded > :not(h2) { display: none !important; }
   .panel.folded > h2 { margin-bottom: 0; }
@@ -67,8 +69,10 @@
          box-shadow: 0 0 0 1px var(--accent), 0 0 14px 2px color-mix(in srgb, var(--accent) 50%, transparent); }
   .cta:hover { filter: brightness(1.1); }
   .panel { background: color-mix(in srgb, var(--card) 45%, var(--bg)); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px 14px; min-width: 0; }
-  .panel > h2 { margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-  .panel > h2 .hint2 { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .panel > h2 { margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; }
+  /* The hint wraps inside its own space, so the fold arrow stays top right. */
+  .panel > h2 .hint2 { text-transform: none; letter-spacing: 0; font-weight: 400; flex: 1 1 auto; min-width: 0; }
+  .panel > h2 #alignBtn { flex: none; white-space: nowrap; }
   .panel .card { background: var(--card); }
   h1 { font-size: 22px; margin: 0; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 24px 0 10px; }
@@ -288,6 +292,7 @@
     <p class="sub small tb-left">Sound from the host, played on several outputs at once. <span id="hostLine"></span></p>
     <div class="tb-mid"><h1>SyncAudio</h1><div class="credit">made by dejunkyp<a id="supportLink" hidden target="_blank" rel="noopener"> · ♥ Support SyncAudio</a></div></div>
     <div class="tb-right">
+      <button type="button" class="btn primary" id="installTop" hidden title="Run from a fixed place, start with Windows, add a Start menu shortcut, and uninstall from Settings › Apps">Install on this PC</button>
       <a class="btn" id="diagBtn" href="/diag" hidden>Diagnostics <span class="count" id="diagSum" hidden></span></a>
       <button type="button" id="resetLayout" class="linkbtn" title="Put every panel back where it started">Reset layout</button>
       <span id="conn" class="tag">connecting…</span>
@@ -862,7 +867,7 @@ function outputCard(o) {
   };
   const ctl = $(".ctl", el);
   el._vol = control(ctl, { label: "Volume", unit: "%", step: 1, min: 0, onChange: send, hintFor: volHint });
-  el._dly = control(ctl, { label: "Delay", unit: "ms", step: 5, min: -500, onChange: send });
+  el._dly = control(ctl, { label: "Delay", unit: "ms", step: 5, min: 0, onChange: send });
   el._vol.setMax(volMax());
   el._dly.setMax(1000);
   wireToggle(el, on => { $(".en", el).checked = on; el.classList.toggle("off", !on); send(); });
@@ -1181,16 +1186,21 @@ function fwNote(h) {
   if (rules > 0) items += `<div class="fwitem"><button class="fwBtn" data-act="remove" type="button">Remove firewall rules</button>
       <span class="sub small">Blocks other devices again (Windows asks you to approve).
       ${h.installed ? `Uninstalling from Windows Settings › Apps removes them too.` : `If you delete this program without installing it, remove its rules here first.`}</span></div>`;
-  if (!h.installed) items += `<div class="fwitem"><button class="fwBtn" data-act="install" type="button">Install on this PC</button>
-      <span class="sub small">Runs from a fixed place, starts with Windows, adds a Start menu shortcut, and can be uninstalled (firewall rules included) from Settings › Apps.</span></div>`;
   if (h.firewall_error) items += `<p class="sub small" style="margin:10px 0 0">Couldn't read Windows Firewall: ${esc(h.firewall_error)}</p>`;
   out += `<details class="fwbar" ${fwOpen ? "open" : ""}><summary>${fwChip}${instChip}</summary>${items || `<p class="sub small" style="margin:10px 0 0">Nothing to manage.</p>`}</details>`;
   return out;
 }
 async function fixFirewall(action) {
   if (action === "install") {
+    const ok = await uiConfirm(
+      "• Program folder: AppData\\Local\\Programs\\SyncAudio (for this Windows user)\n" +
+      "• Start menu shortcut, and an entry in Settings › Apps to uninstall it\n" +
+      "• SyncAudio will start with Windows (you can turn that off in Task Manager › Startup)\n" +
+      "• Windows will then ask once to allow it through the firewall on private networks",
+      { title: "Install SyncAudio on this PC?", ok: "Install" });
+    if (!ok) return;
     const r = await fetch("/api/install", { method: "POST" });
-    uiAlert(r.ok ? "The installer opened on the host: answer its questions there. This page reconnects once the installed copy is running." : "Couldn't start the installer.", "Install SyncAudio");
+    uiAlert(r.ok ? "Installing… SyncAudio restarts from its new folder, and this page reconnects by itself in a few seconds. If Windows asks about the firewall, choose Yes." : "Couldn't start the installer.", "Install SyncAudio");
     return;
   }
   if (action === "remove" && !(await uiConfirm("Other devices won't be able to connect until you allow it again. Windows will ask you to approve.", { title: "Remove firewall rules?", ok: "Remove", danger: true }))) return;
@@ -1208,11 +1218,14 @@ async function pollHost() {
   try {
     const h = hostInfo = await api("/api/host");
     Here.setHost(h);
+    // Install lives in the top bar (host only, until installed).
+    $("#installTop").hidden = !(h.is_host && !h.installed);
     if (!busy.has("nets") && !document.activeElement?.closest?.("#nets a")) renderNets(h);
   } catch {}
   setTimeout(pollHost, quiet ? 6000 : 2000);
 }
 pollHost();
+$("#installTop").onclick = () => fixFirewall("install");
 
 function renderInUse(outputs) {
   const used = outputs.filter(o => o.enabled && (o.net ? o.net.playing : o.running && !o.error));

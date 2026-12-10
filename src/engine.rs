@@ -904,7 +904,9 @@ impl Worker {
             }
             Cmd::SetOutput(name, mut cfg) => {
                 cfg.volume = cfg.volume.clamp(0.0, max);
-                cfg.delay_ms = cfg.delay_ms.clamp(MIN_DELAY_MS, MAX_DELAY_MS);
+                // An output can only wait longer, never play before the audio
+                // arrives (measured lags handle early/late devices).
+                cfg.delay_ms = cfg.delay_ms.clamp(0.0, MAX_DELAY_MS);
                 cfg.extra = st.outputs.get(&name).map(|o| o.extra.clone()).unwrap_or_default();
                 cfg.force_sync = st.outputs.get(&name).is_some_and(|o| o.force_sync);
                 // Volume/delay changes keep the measured lag.

@@ -186,6 +186,10 @@ impl Settings {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        // Output delays used to allow negative values; an output can only wait.
+        for o in s.outputs.values_mut() {
+            o.delay_ms = o.delay_ms.max(0.0);
+        }
         if s.sources.is_empty() {
             // First run: capture whatever Windows is playing.
             s.sources.insert(DEFAULT_LOOPBACK.into(), SourceSettings { enabled: true, ..Default::default() });

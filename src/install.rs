@@ -61,7 +61,14 @@ pub fn app_entry_args(exe: &Path, dir: &Path, version: &str) -> Vec<Vec<String>>
 }
 
 #[cfg(windows)]
-pub use imp::{install, uninstall};
+pub use imp::{install, repair_leftovers, uninstall};
+
+/// The program path in a registry value like `"C:\x\syncaudio.exe" --no-browser`.
+pub fn quoted_path(value: &str) -> Option<PathBuf> {
+    let start = value.find('"')? + 1;
+    let end = start + value[start..].find('"')?;
+    Some(PathBuf::from(&value[start..end]))
+}
 
 #[cfg(windows)]
 mod imp {
@@ -91,6 +98,32 @@ mod imp {
         run("reg", &args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
     }
 
+    /// Data of value `name` under `key` (HKCU), via `reg query`.
+    fn reg_value(key: &str, name: &str) -> Option<String> {
+        let out = std::process::Command::new("reg")
+            .args(["query", &format!(r"HKCU\{key}"), "/v", name])
+            .creation_flags(NO_WINDOW)
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let line = text.lines().find(|l| l.trim_start().starts_with(name))?;
+        let i = line.find("REG_")?;
+        Some(line[i..].split_once(char::is_whitespace)?.1.trim().to_string())
+    }
+
+    /// An earlier install whose folder was deleted by hand leaves a
+    /// start-up entry and a Settings › Apps entry pointing at nothing:
+    /// remove those (a real install is left alone).
+    pub fn repair_leftovers() {
+        let gone = |v: Option<String>| v.as_deref().and_then(quoted_path).is_some_and(|p| !p.exists());
+        if gone(reg_value(RUN_KEY, "SyncAudio")) {
+            reg(&["delete", &format!(r"HKCU\{RUN_KEY}"), "/v", "SyncAudio", "/f"]);
+        }
+        if gone(reg_value(APP_KEY, "UninstallString")) {
+            reg(&["delete", &format!(r"HKCU\{APP_KEY}"), "/f"]);
+        }
+    }
+
     /// Other running copies of SyncAudio (they lock the files).
     fn stop_others() {
         let me = std::process::id();
@@ -113,6 +146,7 @@ mod imp {
         let src = std::env::current_exe()?;
         let dir = install_dir().ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA is not set"))?;
         let exe = dir.join("syncaudio.exe");
+        repair_leftovers();
         if !quiet
             && !ask(
                 &format!(
@@ -170,6 +204,7 @@ mod imp {
         {
             return Ok(());
         }
+        repair_leftovers();
         stop_others();
         let fw = crate::firewall::remove_all();
         if let Some(lnk) = shortcut_path() {
@@ -202,6 +237,9 @@ mod imp {
 }
 
 #[cfg(not(windows))]
+pub fn repair_leftovers() {}
+
+#[cfg(not(windows))]
 pub fn install(_quiet: bool) -> anyhow::Result<()> {
     anyhow::bail!("installing is only supported on Windows for now")
 }
@@ -223,6 +261,12 @@ mod tests {
         assert_eq!(find("UninstallString"), format!("\"{}\" --uninstall", exe.display()));
         assert_eq!(find("DisplayName"), "SyncAudio");
         assert!(args.iter().all(|a| a[1].starts_with(r"HKCU\") && a.last().unwrap() == "/f"));
+    }
+
+    #[test]
+    fn reads_the_program_path_from_a_registry_value() {
+        assert_eq!(quoted_path(r#""C:\A b\syncaudio.exe" --no-browser"#), Some(PathBuf::from(r"C:\A b\syncaudio.exe")));
+        assert_eq!(quoted_path("no quotes"), None);
     }
 
     #[test]
