@@ -158,11 +158,11 @@ object Prefs {
 }
 
 /**
- * Picks the network to reach an address over. A Wi-Fi without internet (a
- * hotspot, some home routers) makes Android send apps' traffic over mobile
- * data, where the hub can't be reached: addresses on the Wi-Fi go through
- * the Wi-Fi network explicitly. Anything else (e.g. this phone's own
- * hotspot) uses normal routing.
+ * Picks the network to reach an address over. A Wi-Fi or cable network
+ * without internet (a hotspot, some home routers) makes Android send apps'
+ * traffic over mobile data, where the hub can't be reached: addresses on
+ * such a network go through it explicitly. Anything else (this phone's own
+ * hotspot or USB tethering) uses normal routing.
  */
 object WifiRoute {
     private var cm: android.net.ConnectivityManager? = null
@@ -177,7 +177,10 @@ object WifiRoute {
             ?: return javax.net.SocketFactory.getDefault()
         for (n in cm.allNetworks) {
             val caps = cm.getNetworkCapabilities(n) ?: continue
-            if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue
+            // Wi-Fi, or a cable (USB-C Ethernet adapter, docks).
+            val local = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+            if (!local) continue
             val lp = cm.getLinkProperties(n) ?: continue
             if (lp.linkAddresses.any { Discovery.sameSubnet(it.address.address, target.address, it.prefixLength) }) {
                 return n.socketFactory

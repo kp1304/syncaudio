@@ -14,8 +14,8 @@ data class Hub(val name: String, val address: String) {
 }
 
 /**
- * Finds hubs by asking every address of this phone's Wi-Fi network for
- * /api/host on port 8787: no extra service or firewall rule needed on the PC.
+ * Finds hubs by asking every address of the phone's local networks (Wi-Fi,
+ * its own hotspot, USB tethering, cable) for /api/host on port 8787: no extra service or firewall rule needed on the PC.
  */
 object Discovery {
     const val PORT = 8787

@@ -88,7 +88,7 @@ class MainActivity : Activity() {
         scanning = true
         WifiRoute.init(this)
         hubs.clear()
-        scanStatus.text = "Looking for SyncAudio on this Wi-Fi…"
+        scanStatus.text = "Looking for SyncAudio on this network…"
         Thread {
             val last = Prefs.lastHub(this)
             // The last hub first: it's found instantly if it's still there.
@@ -100,7 +100,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 scanning = false
                 scanStatus.text = if (hubs.isEmpty) {
-                    "No SyncAudio found. Is the PC on the same Wi-Fi with SyncAudio running? You can also type its address below."
+                    "No SyncAudio found. Is the PC on the same network (Wi-Fi, hotspot or cable) with SyncAudio running? You can also type its address below."
                 } else "Tap a hub to listen."
             }
         }.start()
