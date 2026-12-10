@@ -288,7 +288,13 @@ object Prefs {
     fun name(c: Context): String = p(c).getString("name", null) ?: Build.MODEL
     fun setName(c: Context, v: String) = p(c).edit().putString("name", v).apply()
     fun lastHub(c: Context): String? = p(c).getString("hub", null)
-    fun setLastHub(c: Context, v: String) = p(c).edit().putString("hub", v).apply()
+    fun lastHubName(c: Context): String? = p(c).getString("hubName", null)
+    fun setLastHub(c: Context, address: String, name: String) =
+        p(c).edit().putString("hub", address).putString("hubName", name).apply()
+
+    /** Asked for the battery exemption once already (Settings has a button for more). */
+    fun askedBattery(c: Context) = p(c).getBoolean("askedBattery", false)
+    fun setAskedBattery(c: Context) = p(c).edit().putBoolean("askedBattery", true).apply()
 }
 
 /**

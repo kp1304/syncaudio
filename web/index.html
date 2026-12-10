@@ -69,9 +69,10 @@
          box-shadow: 0 0 0 1px var(--accent), 0 0 14px 2px color-mix(in srgb, var(--accent) 50%, transparent); }
   .cta:hover { filter: brightness(1.1); }
   .panel { background: color-mix(in srgb, var(--card) 45%, var(--bg)); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px 14px; min-width: 0; }
-  .panel > h2 { margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; }
+  .panel > h2 { margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
   /* The hint wraps inside its own space, so the fold arrow stays top right. */
   .panel > h2 .hint2 { text-transform: none; letter-spacing: 0; font-weight: 400; flex: 1 1 auto; min-width: 0; }
+  @media (max-width: 600px) { .panel > h2 .hint2:not(:empty) { order: 9; flex-basis: 100%; } }
   .panel > h2 #alignBtn { flex: none; white-space: nowrap; }
   .panel .card { background: var(--card); }
   h1 { font-size: 22px; margin: 0; }
@@ -242,7 +243,10 @@
   .player:first-child { border-top: 0; padding-top: 2px; }
   .player .src { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); display: flex; gap: 8px; align-items: center; }
   .player .src .tag { text-transform: none; letter-spacing: 0; }
-  .transport button { min-width: 52px; font-size: 18px; padding: 6px 14px; }
+  .transport { align-items: center; }
+  .transport button { min-width: 52px; padding: 6px 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--text); }
+  .transport button[data-act=play_pause] { background: var(--accent); border-color: var(--accent); color: #fff; border-radius: 99px; min-width: 60px;
+    box-shadow: 0 0 0 1px var(--accent), 0 0 14px 2px color-mix(in srgb, var(--accent) 50%, transparent); }
   .modes { display: grid; gap: 6px; }
   .modes { container-type: inline-size; }
   .modes button { display: grid; grid-template-columns: 9.5em 1fr; gap: 10px; align-items: center; text-align: left;
@@ -277,6 +281,49 @@
   dialog::backdrop { background: rgba(0,0,0,.5); backdrop-filter: blur(2px); }
   dialog[open] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 28px 4px color-mix(in srgb, var(--accent) 45%, transparent), 0 18px 50px rgba(0,0,0,.45); }
   dialog.warnglow[open] { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn), 0 0 28px 4px color-mix(in srgb, var(--warn) 45%, transparent), 0 18px 50px rgba(0,0,0,.45); }
+  /* Phones: one section at a time, picked from tabs under the title. */
+  .sectabs { display: none; }
+  @media (max-width: 700px) {
+    .sectabs { display: flex; grid-column: 1 / -1; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 2px -4px -4px; }
+    .sectabs button { flex: 1 0 auto; border: 0; border-radius: 99px; padding: 7px 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+    .sectabs button[aria-selected=true] { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); }
+    .topbar .tb-left, #resetLayout, .panel > h2 .grip { display: none; }
+    .panel.sec-hide { display: none !important; }
+    /* A column with nothing in this section takes no space. */
+    .dash > .col:not(:has(> .panel:not(.sec-hide):not([hidden]))) { display: none; }
+    .dash { margin-top: 10px; }
+  }
+  /* Inside the Android app, which plays on the phone itself. */
+  body.inapp .panel[data-panel="here"] { display: none !important; }
+
+  /* Outputs as a mixer: name, state, volume and mute; the rest behind
+     "Settings" (in place on wide screens, a sheet from the bottom on phones). */
+  .quick { margin-top: 8px; justify-content: flex-start; gap: 8px; }
+  .card.off .quick { display: none; }
+  .osheet { display: none; }
+  .osheet .shead { display: none; }
+  .card.open .osheet { display: block; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .opts[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
+  #sheetBg { display: none; }
+  @media (max-width: 700px) {
+    .card.open .osheet { position: fixed; z-index: 60; left: 0; right: 0; bottom: 0; max-height: 78vh; overflow: auto; margin: 0;
+      padding: 16px 18px calc(18px + env(safe-area-inset-bottom)); background: var(--card); border: 1px solid var(--line); border-bottom: 0;
+      border-radius: 20px 20px 0 0; box-shadow: 0 -12px 40px rgba(0,0,0,.5); }
+    .card.open .osheet .shead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .osheet .shead b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+    body.sheet #sheetBg { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.45); }
+  }
+  /* Switched-off devices fold away under one line once something is on. */
+  .grid.hason:not(.showoff) > .card.off { display: none; }
+  /* An empty slot that invites adding another output. */
+  .showoffBtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 12px; padding: 14px;
+    border: 1.5px dashed color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 6%, transparent);
+    color: var(--accent); font-weight: 600; font-size: 14px; }
+  .showoffBtn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .showoffBtn .plus { font-size: 18px; line-height: 1; }
+  .showoffBtn .sub { font-weight: 400; }
+  #sources > .grp { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 4px 0 -4px; }
+
   dialog.badglow[open] { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad), 0 0 28px 4px color-mix(in srgb, var(--bad) 45%, transparent), 0 18px 50px rgba(0,0,0,.45); }
   .dlginfo { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
   .dlginfo dt { color: var(--muted); }
@@ -297,11 +344,18 @@
       <button type="button" id="resetLayout" class="linkbtn" title="Put every panel back where it started">Reset layout</button>
       <span id="conn" class="tag">connecting…</span>
     </div>
+    <nav class="sectabs" id="secTabs" role="tablist">
+      <button type="button" role="tab" data-sec="now">Now playing</button>
+      <button type="button" role="tab" data-sec="outputs">Outputs</button>
+      <button type="button" role="tab" data-sec="sources">Sources</button>
+      <button type="button" role="tab" data-sec="more">More</button>
+    </nav>
   </header>
 
   <div class="ctlbar" id="ctlBar" hidden></div>
   <div class="ctlbar req" id="reqBar" hidden></div>
 
+  <div id="sheetBg"></div>
   <div class="dash" id="dash">
     <div class="col" data-col="0">
 <section class="panel" data-panel="player">
@@ -377,6 +431,7 @@
   </div>
   <p class="sub small" id="offsetNote" hidden style="margin:-4px 0 10px"></p>
   <div class="grid ctrl" id="outputs"></div>
+  <button type="button" class="showoffBtn" id="outputsOff" hidden></button>
   <p class="sub small" style="margin-top:12px">A device you capture as a source plays normally and can't also be an output (that would echo).
     Use <b>Delay</b> to line up outputs: add delay to the ones you hear <i>early</i>.</p>
   <label class="sub small ctrl" style="display:flex;gap:6px;align-items:center;margin-top:8px;cursor:pointer"><input type="checkbox" id="expSw"> Show experimental features</label>
@@ -780,7 +835,8 @@ function renderSources(sources) {
   // In use first (master source on top), unused ones after; otherwise keep
   // the hub's order so cards don't shuffle around.
   // Unused (small dark cards) first, then the master, then the rest in use.
-  const rank = s => !s.enabled ? 0 : s.is_master ? 1 : 2;
+  // In use first (master on top), then the ones not in use, each under a label.
+  const rank = s => s.is_master && s.enabled ? 0 : s.enabled ? 1 : 2;
   sources = sources.map((s, i) => [s, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   syncList($("#sources"), sources, s => s.key, sourceCard, (el, s) => {
     const info = deviceInfo(s.device || "(no default device)", { input: s.kind === "input" });
@@ -810,6 +866,16 @@ function renderSources(sources) {
     $(".det", el).hidden = !s.running;
     const err = $(".err", el); err.hidden = !s.error; err.textContent = s.error || "";
   });
+  const box = $("#sources");
+  box.querySelectorAll(".grp").forEach(g => g.remove());
+  const label = (before, text) => {
+    const g = document.createElement("div");
+    g.className = "grp"; g.textContent = text;
+    box.insertBefore(g, before);
+  };
+  const firstOn = box.querySelector(".card:not(.off)"), firstOff = box.querySelector(".card.off");
+  if (firstOn && firstOff) label(firstOn, "In use");
+  if (firstOff && !document.body.classList.contains("readonly")) label(firstOff, "Not in use — tap one to turn it on");
 }
 
 /* Keep a list of cards in step with data, reusing existing cards. */
@@ -824,6 +890,27 @@ function syncList(box, items, keyOf, make, update) {
   });
 }
 
+/* One output's settings open at a time (a sheet on phones). */
+function openSettings(el, on) {
+  document.querySelectorAll("#outputs > .card.open").forEach(c => {
+    if (c !== el || !on) { c.classList.remove("open"); $(".opts", c).setAttribute("aria-expanded", "false"); }
+  });
+  if (on) { el.classList.add("open"); $(".opts", el).setAttribute("aria-expanded", "true"); }
+  document.body.classList.toggle("sheet", !!document.querySelector("#outputs > .card.open"));
+}
+$("#sheetBg").onclick = () => openSettings(null, false);
+document.addEventListener("keydown", e => { if (e.key === "Escape") openSettings(null, false); });
+
+/* Switched-off devices: once one is on, the rest hide behind one line. */
+function foldOff(box, btn, offCount, anyOn, word) {
+  box.classList.toggle("hason", anyOn);
+  btn.hidden = !anyOn || !offCount || document.body.classList.contains("readonly");
+  const open = box.classList.contains("showoff");
+  btn.innerHTML = open ? `Hide unused ${word}s`
+    : `<span class="plus">＋</span> Add ${/^[aeiou]/.test(word) ? "an" : "a"} ${word} <span class="sub">· ${offCount} available</span>`;
+  btn.onclick = () => { box.classList.toggle("showoff"); foldOff(box, btn, offCount, anyOn, word); };
+}
+
 /* ---------- outputs ---------- */
 function outputCard(o) {
   const el = document.createElement("div");
@@ -832,16 +919,23 @@ function outputCard(o) {
   el.innerHTML = devHead(el) + `
     <input type="checkbox" class="en" hidden>
     <div class="ctl" style="margin-top:6px"></div>
-    <div class="extras" hidden>
-      <div class="head">Other sources on this output, relative to the master source. Output volume and delay above move these too.</div>
-      <div class="list"></div>
-    </div>
-    <div class="row" style="margin-top:10px;justify-content:flex-start">
+    <div class="row quick">
       <button class="mute" aria-pressed="false">Mute</button>
-      <button type="button" class="det">details</button>
+      <button type="button" class="opts" aria-expanded="false">Settings</button>
     </div>
-    <div class="stats" style="margin-top:6px"></div>
+    <div class="osheet">
+      <div class="shead"><b class="sname"></b><button type="button" class="primary sdone">Done</button></div>
+      <div class="ctl ctl2"></div>
+      <div class="extras" hidden>
+        <div class="head">Other sources on this output, relative to the master source. Output volume and delay move these too.</div>
+        <div class="list"></div>
+      </div>
+      <div class="row" style="margin-top:10px;justify-content:flex-start"><button type="button" class="det">details</button></div>
+      <div class="stats" style="margin-top:6px"></div>
+    </div>
     <div class="err" hidden></div>`;
+  $(".opts", el).onclick = () => openSettings(el, !el.classList.contains("open"));
+  $(".sdone", el).onclick = () => openSettings(el, false);
   wireDetails(el);
   el._extraRow = x => {
     const row = document.createElement("div");
@@ -866,9 +960,8 @@ function outputCard(o) {
       muted: $(".mute", el).getAttribute("aria-pressed") === "true", delay_ms: el._dly.value,
     }).catch(() => {});
   };
-  const ctl = $(".ctl", el);
-  el._vol = control(ctl, { label: "Volume", unit: "%", step: 1, min: 0, onChange: send, hintFor: volHint });
-  el._dly = control(ctl, { label: "Delay", unit: "ms", step: 5, min: 0, onChange: send });
+  el._vol = control($(".ctl", el), { label: "Volume", unit: "%", step: 1, min: 0, onChange: send, hintFor: volHint });
+  el._dly = control($(".ctl2", el), { label: "Delay", unit: "ms", step: 5, min: 0, onChange: send });
   el._vol.setMax(volMax());
   el._dly.setMax(1000);
   wireToggle(el, on => { $(".en", el).checked = on; el.classList.toggle("off", !on); send(); });
@@ -936,7 +1029,7 @@ function renderOutputs(outputs) {
         fs.style.marginTop = "10px";
         fs.innerHTML = `<label class="switch"><input type="checkbox"><span></span></label>
           <span style="flex:1 1 240px"><b>Force sync</b> <span class="sub">— keep this far-away device in sync with the room. Every device then waits for it, which can add more than 2 s of delay everywhere.</span></span>`;
-        $(".ctl", el).after(fs);
+        $(".ctl2", el).after(fs);
         $("input", fs).onchange = async e => {
           hold("fs:" + o.name, 3000);
           try { await api("/api/force-sync", { name: o.name, on: e.target.checked }); } catch {}
@@ -974,6 +1067,8 @@ function renderOutputs(outputs) {
       if (f) f.onclick = async e => { e.stopPropagation(); try { applyState(await api("/api/align/forget", { name: o.name })); } catch {} };
     }
     const err = $(".err", el); err.hidden = !o.error; err.textContent = o.error || "";
+    $(".sname", el).textContent = $(".dtext .name", el).textContent;
+    if (!o.enabled && el.classList.contains("open")) openSettings(el, false);
 
     const ex = $(".extras", el);
     ex.hidden = !o.extras.length;
@@ -989,6 +1084,7 @@ function renderOutputs(outputs) {
       }
     });
   });
+  foldOff(box, $("#outputsOff"), list.filter(o => !o.enabled).length, list.some(o => o.enabled), "output");
   const anyWifi = outputs.some(o => o.kind === "network");
   // Experimental (see micsync.rs): only when switched on in the panel.
   const micOn = state.experimental && state.mic_sync_mode !== "off";
@@ -1407,6 +1503,13 @@ pollControl();
 /* Every app/tab that tells Windows what it plays gets its own small player.
    The lock-screen buttons follow the one last used here (else one playing). */
 let mediaPick = null;
+/* Media buttons: drawn icons, not emoji (emoji render as coloured tiles on phones). */
+const ICON = {
+  play: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>',
+  prev: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>',
+  next: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>',
+};
 try { mediaPick = localStorage.getItem("syncaudio.mediaApp"); } catch {}
 function chosenApp(np) {
   const apps = (np && np.apps) || [];
@@ -1425,12 +1528,12 @@ function renderMedia(np) {
         <div class="title">${esc(a.title || "Unknown title")}</div>
         <div class="who">${esc(a.artist || "")}</div>
         <div class="transport ctrl">
-          <button type="button" data-act="previous" title="Previous" aria-label="Previous" ${a.can_previous ? "" : "disabled"}>⏮</button>
-          <button type="button" data-act="play_pause" title="Play / pause" aria-label="Play or pause">${a.playing ? "⏸" : "▶"}</button>
-          <button type="button" data-act="next" title="Next" aria-label="Next" ${a.can_next ? "" : "disabled"}>⏭</button>
+          <button type="button" data-act="previous" title="Previous" aria-label="Previous" ${a.can_previous ? "" : "disabled"}>${ICON.prev}</button>
+          <button type="button" data-act="play_pause" title="Play / pause" aria-label="Play or pause">${a.playing ? ICON.pause : ICON.play}</button>
+          <button type="button" data-act="next" title="Next" aria-label="Next" ${a.can_next ? "" : "disabled"}>${ICON.next}</button>
         </div></div>`).join("")
       : `<div class="sub small">No app on the host says what it's playing. These buttons press the host's media keys instead.</div>
-         <div class="transport ctrl"><button type="button" data-act="previous">⏮</button><button type="button" data-act="play_pause">⏯</button><button type="button" data-act="next">⏭</button></div>`;
+         <div class="transport ctrl"><button type="button" data-act="previous">${ICON.prev}</button><button type="button" data-act="play_pause">${ICON.play}</button><button type="button" data-act="next">${ICON.next}</button></div>`;
     box.querySelectorAll("[data-act]").forEach(b => b.onclick = () => {
       const p = b.closest(".player");
       if (p) { mediaPick = p.dataset.app; try { localStorage.setItem("syncaudio.mediaApp", mediaPick); } catch {} }
@@ -1693,6 +1796,31 @@ async function poll() {
 }
 applyBoost(boost);
 poll();
+
+/* ---------- phones: one section at a time ---------- */
+(() => {
+  if (/SyncAudioApp/.test(navigator.userAgent)) document.body.classList.add("inapp");
+  const SEC = { player: "now", volume: "now", here: "now", outputs: "outputs", sources: "sources" };
+  const tabs = $("#secTabs");
+  let cur = "now";
+  try { cur = localStorage.getItem("syncaudio.sec") || "now"; } catch {}
+  function show(sec) {
+    cur = sec;
+    try { localStorage.setItem("syncaudio.sec", sec); } catch {}
+    document.querySelectorAll("#dash .panel").forEach(p => p.classList.toggle("sec-hide", (SEC[p.dataset.panel] || "more") !== sec));
+    tabs.querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", b.dataset.sec === sec));
+    openSettings(null, false);
+  }
+  tabs.addEventListener("click", e => { const b = e.target.closest("button[data-sec]"); if (b) { show(b.dataset.sec); scrollTo(0, 0); } });
+  // "More" only when it has something (networks and remote control are host only).
+  const moreBtn = tabs.querySelector('[data-sec="more"]');
+  setInterval(() => {
+    const has = [...document.querySelectorAll("#dash .panel")].some(p => !SEC[p.dataset.panel] && !p.hidden);
+    moreBtn.hidden = !has;
+    if (!has && cur === "more") show("now");
+  }, 1000);
+  show(cur);
+})();
 </script>
 </body>
 </html>
