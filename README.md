@@ -120,7 +120,7 @@ to control the host's players and volume.
 Under **Remote control** on the host you choose who may change settings and
 use play/pause/next:
 
-- **All devices**: anyone who can open the page.
+- **All devices**: anyone who can open the web page.
 - **Approved devices**: only the devices you pick. Each device that opens the
   page shows up as a card. Click it to allow (green) or block (red). Use
   **Rename** to give phones a proper name (browsers can't read it).
