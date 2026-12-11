@@ -23,8 +23,10 @@ in sync. The PC running SyncAudio is the **host**; every other device is a
 speaker and, if you allow it, a remote control.
 
 > [!NOTE]
-> SyncAudio runs on **Windows** for now. Linux support is planned, and macOS
-> may follow if time allows, since I'm working on other projects too.
+> SyncAudio runs on **Windows** for now. Linux support is planned. macOS and
+> an iPhone app may follow if time allows: Apple apps take a lot of tinkering
+> and money to publish, and I'm working on other projects too. iPhones can
+> already listen in the browser.
 
 ## Why SyncAudio?
 
@@ -200,7 +202,7 @@ Settings are saved next to the program in `settings.json` (audio) and
   diagnostics (`diag.html`) and the bundled Opus decoder (MIT, see
   `web/vendor/opus-decoder.LICENSE.txt`)
 
-Not yet supported: Linux and macOS hosts (Linux is planned); an iPhone app.
+Not yet supported: Linux hosts (planned); macOS hosts and an iPhone app (maybe later).
 
 ## Support SyncAudio
 
