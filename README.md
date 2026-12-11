@@ -48,9 +48,8 @@ speaker and, if you allow it, a remote control.
 > second). Music and podcasts are fine, but when watching videos the sound may
 > lag behind the picture. Your video viewing may vary.
 >
-> **Headphones** (wired or Bluetooth) can be used as outputs, but they are
-> hard to line up with speakers without a good microphone. Your results may
-> vary.
+> **Headphones and headsets** can be used as outputs, but they are hard to
+> line up with speakers without a good microphone. Your results may vary.
 
 ## Features
 
