@@ -6,12 +6,6 @@ All notable changes to SyncAudio are listed here. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- The Android app is now signed with SyncAudio's own release key instead of
-  the debug key. If you installed the app before this change, uninstall it
-  once before installing a newer version.
-
 ### Added
 
 - Contributing guide, security policy, and bug report and feature request
@@ -20,6 +14,10 @@ All notable changes to SyncAudio are listed here. The format follows
 ## [0.1.0] - 2026-12-12
 
 First public release.
+
+The Android app is signed with SyncAudio's own release key. The APK first
+uploaded on release day was signed with a debug key and was replaced the same
+day; if you installed that one, uninstall it once before installing this one.
 
 ### Added
 
