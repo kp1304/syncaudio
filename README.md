@@ -23,12 +23,13 @@ speaker and, if you allow it, a remote control.
 
 ## Why SyncAudio?
 
-- **Fill the whole house with music.** Play the same song in every room
-  without buying a multi-room speaker system.
+- **Surround yourself with sound.** Play the same song on several speakers
+  around a room, without buying a matching multi-speaker system.
 - **Use what you already have.** Old phones, tablets, laptops and the TV
   become speakers. No new hardware, no app store accounts.
-- **No echo between rooms.** Everything plays at the same moment, so walking
-  from room to room sounds like one sound system.
+- **No echo between speakers.** Speakers within earshot of your PC's
+  microphone can be lined up so they play at the same moment and sound like
+  one system.
 - **Mix and match any brand.** Play through wired and Bluetooth speakers at
   the same time, even when they come from different brands that would never
   pair together on their own.
