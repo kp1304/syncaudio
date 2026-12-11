@@ -21,6 +21,23 @@ headphones, and phones, tablets or computers over Wi-Fi) with everything kept
 in sync. The PC running SyncAudio is the **host**; every other device is a
 speaker and, if you allow it, a remote control.
 
+## Why SyncAudio?
+
+- **Fill the whole house with music.** Play the same song in every room
+  without buying a multi-room speaker system.
+- **Use what you already have.** Old phones, tablets, laptops and the TV
+  become speakers. No new hardware, no app store accounts.
+- **No echo between rooms.** Everything plays at the same moment, so walking
+  from room to room sounds like one sound system.
+- **Private and free.** It all stays on your own network: no cloud, no sign-up,
+  no subscription.
+
+> [!WARNING]
+> **SyncAudio syncs audio, not video.** To keep every device in step, sound
+> plays slightly later than it would normally (usually a fraction of a
+> second). Music and podcasts are fine, but when watching videos the sound may
+> lag behind the picture. Your video viewing may vary.
+
 ## Features
 
 - **Many outputs, one sound:** speakers, HDMI TVs, headphones and Wi-Fi
@@ -164,19 +181,6 @@ Settings are saved next to the program in `settings.json` (audio) and
 
 Not yet supported: hosts other than Windows; an iPhone app.
 
-## FAQ
-
-**Why is there a delay before sound plays?** Wi-Fi devices need a moment to
-receive the audio. The host waits just long enough (adjusted automatically)
-so that everything plays at the same moment.
-
-**A phone can't reach the host.** Check that its network card is green.
-If it's red, click **Allow through Windows Firewall**, and make sure the
-network is set to *Private* in Windows.
-
-**I hear gaps or stutters.** Use 5 GHz Wi-Fi or a cable for the host, keep
-the page open on phones, and see *Smooth playback tips* above.
-
 ## Support SyncAudio
 
 SyncAudio is free and open source, and will stay that way. If it makes your
@@ -201,5 +205,5 @@ Apache-2.0, BSD and similar), all compatible with the GPL.
 
 <p align="center">
   <img src="docs/images/banner-1500x500.png" alt="DeJunKyP" width="450"><br>
-  Made by <a href="https://ko-fi.com/dejunkyp">dejunkyp</a>
+  Made with ❤️ by <a href="https://ko-fi.com/dejunkyp">dejunkyp</a>
 </p>
