@@ -29,6 +29,9 @@ speaker and, if you allow it, a remote control.
   become speakers. No new hardware, no app store accounts.
 - **No echo between rooms.** Everything plays at the same moment, so walking
   from room to room sounds like one sound system.
+- **Control your PC's sound without leaving your game.** Pause, skip or
+  change the volume of your music or podcast from your phone, with no need to
+  Alt-Tab out of a full-screen game.
 - **Private and free.** It all stays on your own network: no cloud, no sign-up,
   no subscription.
 
