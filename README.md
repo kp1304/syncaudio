@@ -17,7 +17,7 @@
 <p align="center"><img src="docs/images/01-dashboard.png" alt="SyncAudio dashboard" width="900"></p>
 
 Play your Windows PC's sound on several outputs at once (speakers, monitors,
-headphones, and phones, tablets or computers over Wi-Fi) with everything kept
+and phones, tablets or computers over Wi-Fi) with everything kept
 in sync. The PC running SyncAudio is the **host**; every other device is a
 speaker and, if you allow it, a remote control.
 
@@ -47,10 +47,14 @@ speaker and, if you allow it, a remote control.
 > plays slightly later than it would normally (usually a fraction of a
 > second). Music and podcasts are fine, but when watching videos the sound may
 > lag behind the picture. Your video viewing may vary.
+>
+> **Headphones** (wired or Bluetooth) can be used as outputs, but they are
+> hard to line up with speakers without a good microphone. Your results may
+> vary.
 
 ## Features
 
-- **Many outputs, one sound:** speakers, HDMI TVs, headphones and Wi-Fi
+- **Many outputs, one sound:** speakers, HDMI TVs and Wi-Fi
   devices all play together.
 - **Automatic sync:** the delay adjusts itself to your Wi-Fi, and
   **Align speakers automatically** lines up outputs for you.
@@ -111,9 +115,11 @@ tunnels (ZeroTier and others) are off until you switch them on.
 
 ### Android app
 
-The Android app finds the host on your network (Wi-Fi or cable), plays in
-the background with lock-screen and headphone controls, and has a **Hub** tab
-to control the host's players and volume.
+The Android app turns your phone into a handy remote and an extra speaker.
+It finds the host on your network (Wi-Fi or cable), and its **Hub** tab lets
+you play, pause, skip and change the host's volume from the couch. You can
+also listen on the phone itself, with lock-screen controls while it plays in
+the background.
 
 ## Remote control
 
@@ -128,8 +134,8 @@ use play/pause/next:
 
 **Playing on the host** shows a small player for every app or browser tab
 that tells Windows what it's playing, with its own ⏮ ⏯ ⏭ buttons. On a phone
-that is playing and allowed to control, the lock-screen and headphone buttons
-work these players too.
+that is playing and allowed to control, the lock-screen buttons work these
+players too.
 
 ## Sync and delay
 
