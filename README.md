@@ -86,7 +86,7 @@ speaker and, if you allow it, a remote control.
 ## Download
 
 Get `syncaudio.exe` (Windows host) and the Android app from the
-**Releases** page, or build them yourself (see *Building from source*).
+[**Releases page**](https://github.com/kp1304/syncaudio/releases/latest), or build them yourself (see *Building from source*).
 
 ## Install (on the host PC)
 
