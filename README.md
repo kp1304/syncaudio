@@ -25,8 +25,8 @@ speaker and, if you allow it, a remote control.
 > [!NOTE]
 > SyncAudio runs on **Windows** for now. Linux support is planned. macOS and
 > an iPhone app may follow if time allows: Apple apps take a lot of tinkering
-> and money to publish, and I'm working on other projects too. iPhones can
-> already listen in the browser.
+> and money to publish, and I'm working on other projects too. For now, you
+> can still use a Mac, iPhone or Linux device to listen through the browser.
 
 ## Why SyncAudio?
 
