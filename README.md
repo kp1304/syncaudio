@@ -152,9 +152,10 @@ players too.
 
 - Put the host on **5 GHz Wi-Fi or a cable**. 2.4 GHz Wi-Fi is often too busy.
 - Keep phones on the page. Background tabs may be paused by the phone.
-- If you hear gaps, press **I heard a stutter** on that device, then open
-  **Diagnostics** on the host: it shows what every device measured and can
-  be downloaded as a report.
+- If you hear gaps, press **I heard a stutter** on that device. For advanced
+  users and contributors: **Diagnostics** on the host shows what every device
+  measured and can be downloaded as a report. If you can read it and help find
+  the cause, attaching it to a bug report is very welcome.
 
 ## Building from source
 
