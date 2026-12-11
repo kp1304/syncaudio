@@ -29,9 +29,15 @@ speaker and, if you allow it, a remote control.
   become speakers. No new hardware, no app store accounts.
 - **No echo between rooms.** Everything plays at the same moment, so walking
   from room to room sounds like one sound system.
-- **Mix and match any brand.** Play through wired speakers, Bluetooth
-  speakers and headphones at the same time, even when they come from
-  different brands that would never pair together on their own.
+- **Mix and match any brand.** Play through wired and Bluetooth speakers at
+  the same time, even when they come from different brands that would never
+  pair together on their own.
+- **Lines up your speakers for you.** Press **Align speakers automatically**
+  and SyncAudio measures each speaker's lag and fixes it. No fiddling with
+  delays by ear.
+- **Stays in sync for hours.** Every device's clock runs a tiny bit fast or
+  slow. SyncAudio keeps correcting this drift while it plays, so speakers
+  don't slowly fall out of step during a long session.
 - **Private and free.** It all stays on your own network: no cloud, no sign-up,
   no subscription.
 
