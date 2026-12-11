@@ -1,11 +1,55 @@
 <p align="center"><img src="assets/logo-256.png" width="128" alt="SyncAudio logo"></p>
 
-# SyncAudio
+<h1 align="center">SyncAudio</h1>
+
+<p align="center">
+  <b>Play your PC's sound on every speaker, TV and phone in the house, perfectly in sync.</b>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
+  <img src="https://img.shields.io/badge/host-Windows-0078D6" alt="Host: Windows">
+  <img src="https://img.shields.io/badge/listen-browser%20%7C%20Android-3DDC84" alt="Listen: browser or Android">
+  <img src="https://img.shields.io/badge/made%20with-Rust-orange" alt="Made with Rust">
+  <a href="https://ko-fi.com/dejunkyp"><img src="https://img.shields.io/badge/support-Ko--fi-FF5E5B" alt="Support on Ko-fi"></a>
+</p>
+
+<p align="center"><img src="docs/images/01-dashboard.png" alt="SyncAudio dashboard" width="900"></p>
 
 Play your Windows PC's sound on several outputs at once (speakers, monitors,
 headphones, and phones, tablets or computers over Wi-Fi) with everything kept
 in sync. The PC running SyncAudio is the **host**; every other device is a
 speaker and, if you allow it, a remote control.
+
+## Features
+
+- **Many outputs, one sound:** speakers, HDMI TVs, headphones and Wi-Fi
+  devices all play together.
+- **Automatic sync:** the delay adjusts itself to your Wi-Fi, and
+  **Align speakers automatically** lines up outputs for you.
+- **Any device can listen:** open a link in a browser and press *Play here*,
+  or use the Android app with lock-screen controls.
+- **Remote control:** play, pause, skip and change volume from your phone,
+  with per-device permissions.
+- **Mix several sources** into one stream.
+- **Works without a router:** turn the PC into a hotspot with one click.
+- **Built-in diagnostics** when something stutters.
+- **Free and open source**, no account, nothing leaves your network.
+
+## Screenshots
+
+| Now playing | Outputs | Networks |
+| --- | --- | --- |
+| <img src="docs/images/03-now-playing.png" width="280"> | <img src="docs/images/05-outputs.png" width="280"> | <img src="docs/images/07-networks.png" width="280"> |
+
+| Remote control | Phone | Android app |
+| --- | --- | --- |
+| <img src="docs/images/08-remote-control.png" width="280"> | <img src="docs/images/10-phone-now-playing.png" width="200"> | <img src="docs/images/20-android-app-hub.png" width="200"> |
+
+## Download
+
+Get `syncaudio.exe` (Windows host) and the Android app from the
+**Releases** page, or build them yourself (see *Building from source*).
 
 ## Install (on the host PC)
 
@@ -37,6 +81,12 @@ means something blocks them (usually the firewall: click **Allow through
 Windows Firewall**), yellow means it's still checking, and dark means it's
 switched off. Real connections (Wi-Fi, Ethernet) are on by default. VPNs and
 tunnels (ZeroTier and others) are off until you switch them on.
+
+### Android app
+
+The Android app finds the host on your network (Wi-Fi or cable), plays in
+the background with lock-screen and headphone controls, and has a **Hub** tab
+to control the host's players and volume.
 
 ## Remote control
 
@@ -112,14 +162,26 @@ Settings are saved next to the program in `settings.json` (audio) and
   diagnostics (`diag.html`) and the bundled Opus decoder (MIT, see
   `web/vendor/opus-decoder.LICENSE.txt`)
 
-Not yet supported: hosts other than Windows; native phone apps.
+Not yet supported: hosts other than Windows; an iPhone app.
+
+## FAQ
+
+**Why is there a delay before sound plays?** Wi-Fi devices need a moment to
+receive the audio. The host waits just long enough (adjusted automatically)
+so that everything plays at the same moment.
+
+**A phone can't reach the host.** Check that its network card is green.
+If it's red, click **Allow through Windows Firewall**, and make sure the
+network is set to *Private* in Windows.
+
+**I hear gaps or stutters.** Use 5 GHz Wi-Fi or a cable for the host, keep
+the page open on phones, and see *Smooth playback tips* above.
 
 ## Support SyncAudio
 
 SyncAudio is free and open source, and will stay that way. If it makes your
 music sound better, you can support its development:
 
-- GitHub Sponsors: *(link coming soon)*
 - Ko-fi: https://ko-fi.com/dejunkyp
 
 Donations are a thank-you, not a purchase: every feature is free for everyone.
@@ -134,3 +196,10 @@ SyncAudio is made by dejunkyp and released under the
 and change it; if you share a changed version, it must stay open source under
 the same license. The libraries it uses are under permissive licenses (MIT,
 Apache-2.0, BSD and similar), all compatible with the GPL.
+
+---
+
+<p align="center">
+  <img src="docs/images/banner-1500x500.png" alt="DeJunKyP" width="450"><br>
+  Made by <a href="https://ko-fi.com/dejunkyp">dejunkyp</a>
+</p>
