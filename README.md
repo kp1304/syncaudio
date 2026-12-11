@@ -205,6 +205,12 @@ Settings are saved next to the program in `settings.json` (audio) and
 
 Not yet supported: Linux hosts (planned); macOS hosts and an iPhone app (maybe later).
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem privately,
+see [SECURITY.md](SECURITY.md).
+
 ## Support SyncAudio
 
 SyncAudio is free and open source, and will stay that way. If it makes your

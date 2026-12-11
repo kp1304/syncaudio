@@ -1,0 +1,63 @@
+name: Bug report
+description: Something doesn't work, sounds wrong or is out of sync.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The more of this you fill in, the faster it can be fixed.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start SyncAudio on the host
+        2. Open the link on a phone and press Play here
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: SyncAudio version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Host Windows version
+      placeholder: "Windows 11 23H2"
+  - type: textarea
+    id: devices
+    attributes:
+      label: Listening devices
+      description: Which devices were playing, and how (browser and which one, or the Android app)?
+      placeholder: |
+        - Pixel 7, Android app
+        - iPad, Safari
+        - HDMI TV on the host
+  - type: dropdown
+    id: network
+    attributes:
+      label: Host network
+      multiple: true
+      options:
+        - Wi-Fi 5 GHz
+        - Wi-Fi 2.4 GHz
+        - Cable (Ethernet)
+        - PC hotspot
+        - VPN / tunnel
+        - Not sure
+  - type: textarea
+    id: diag
+    attributes:
+      label: Diagnostics report (optional)
+      description: |
+        For stutters or sync problems: press **I heard a stutter** on the device, open **Diagnostics** on the host,
+        download the report and drag it here.

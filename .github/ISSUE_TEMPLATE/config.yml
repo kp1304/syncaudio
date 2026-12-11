@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: README and setup help
+    url: https://github.com/kp1304/syncaudio#readme
+    about: Install steps, sync tips and smooth playback advice.
+  - name: Report a security problem
+    url: https://github.com/kp1304/syncaudio/security/policy
+    about: Please don't open a public issue for security problems.
+  - name: Support SyncAudio on Ko-fi
+    url: https://ko-fi.com/dejunkyp
+    about: Say thanks and help development.
