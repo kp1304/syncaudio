@@ -11,6 +11,7 @@
   <img src="https://img.shields.io/badge/host-Windows-0078D6" alt="Host: Windows">
   <img src="https://img.shields.io/badge/listen-browser%20%7C%20Android-3DDC84" alt="Listen: browser or Android">
   <img src="https://img.shields.io/badge/made%20with-Rust-orange" alt="Made with Rust">
+  <img src="https://img.shields.io/badge/built%20with-Claude-D97757" alt="Built with Claude">
   <a href="https://ko-fi.com/dejunkyp"><img src="https://img.shields.io/badge/support-Ko--fi-FF5E5B" alt="Support on Ko-fi"></a>
   <a href="https://dejunkyp.com"><img src="https://img.shields.io/badge/website-dejunkyp.com-8B5CF6" alt="Website: dejunkyp.com"></a>
 </p>
@@ -218,7 +219,9 @@ Supporters who want to be named are listed below.
 
 ## License
 
-SyncAudio is made by [dejunkyp](https://dejunkyp.com) and released under the
+SyncAudio is an idea of [dejunkyp](https://dejunkyp.com), who designed and
+tested it; the code was written with [Claude](https://claude.ai) (Anthropic).
+It is released under the
 [GNU General Public License v3.0 or later](LICENSE). You may use, study, share
 and change it; if you share a changed version, it must stay open source under
 the same license. The libraries it uses are under permissive licenses (MIT,
@@ -228,5 +231,5 @@ Apache-2.0, BSD and similar), all compatible with the GPL.
 
 <p align="center">
   <a href="https://dejunkyp.com"><img src="docs/images/banner-1500x500.png" alt="DeJunKyP" width="450"></a><br>
-  Made with ❤️ by <a href="https://dejunkyp.com">dejunkyp</a> · <a href="https://dejunkyp.com">dejunkyp.com</a>
+  Made with ❤️ by <a href="https://dejunkyp.com">dejunkyp</a> and Claude · <a href="https://dejunkyp.com">dejunkyp.com</a>
 </p>
