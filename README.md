@@ -3,7 +3,7 @@
 <h1 align="center">SyncAudio</h1>
 
 <p align="center">
-  <b>Play your PC's sound on every speaker, TV and phone in the house, perfectly in sync.</b>
+  <b>Play your PC's sound on several speakers, TVs and phones at once, in sync.</b>
 </p>
 
 <p align="center">
