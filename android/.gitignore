@@ -3,3 +3,7 @@ build/
 app/build/
 local.properties
 *.apk
+keystore.properties
+*.jks
+*.keystore
+make-release-key.ps1
