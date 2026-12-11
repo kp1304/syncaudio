@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/listen-browser%20%7C%20Android-3DDC84" alt="Listen: browser or Android">
   <img src="https://img.shields.io/badge/made%20with-Rust-orange" alt="Made with Rust">
   <a href="https://ko-fi.com/dejunkyp"><img src="https://img.shields.io/badge/support-Ko--fi-FF5E5B" alt="Support on Ko-fi"></a>
+  <a href="https://dejunkyp.com"><img src="https://img.shields.io/badge/website-dejunkyp.com-8B5CF6" alt="Website: dejunkyp.com"></a>
 </p>
 
 <p align="center"><img src="docs/images/01-dashboard.png" alt="SyncAudio dashboard" width="900"></p>
@@ -20,6 +21,10 @@ Play your Windows PC's sound on several outputs at once (speakers, monitors,
 and phones, tablets or computers over Wi-Fi) with everything kept
 in sync. The PC running SyncAudio is the **host**; every other device is a
 speaker and, if you allow it, a remote control.
+
+> [!NOTE]
+> SyncAudio runs on **Windows** for now. Linux support is planned, and macOS
+> may follow if time allows, since I'm working on other projects too.
 
 ## Why SyncAudio?
 
@@ -195,7 +200,7 @@ Settings are saved next to the program in `settings.json` (audio) and
   diagnostics (`diag.html`) and the bundled Opus decoder (MIT, see
   `web/vendor/opus-decoder.LICENSE.txt`)
 
-Not yet supported: hosts other than Windows; an iPhone app.
+Not yet supported: Linux and macOS hosts (Linux is planned); an iPhone app.
 
 ## Support SyncAudio
 
@@ -211,7 +216,7 @@ Supporters who want to be named are listed below.
 
 ## License
 
-SyncAudio is made by dejunkyp and released under the
+SyncAudio is made by [dejunkyp](https://dejunkyp.com) and released under the
 [GNU General Public License v3.0 or later](LICENSE). You may use, study, share
 and change it; if you share a changed version, it must stay open source under
 the same license. The libraries it uses are under permissive licenses (MIT,
@@ -220,6 +225,6 @@ Apache-2.0, BSD and similar), all compatible with the GPL.
 ---
 
 <p align="center">
-  <img src="docs/images/banner-1500x500.png" alt="DeJunKyP" width="450"><br>
-  Made with ❤️ by <a href="https://ko-fi.com/dejunkyp">dejunkyp</a>
+  <a href="https://dejunkyp.com"><img src="docs/images/banner-1500x500.png" alt="DeJunKyP" width="450"></a><br>
+  Made with ❤️ by <a href="https://dejunkyp.com">dejunkyp</a> · <a href="https://dejunkyp.com">dejunkyp.com</a>
 </p>
