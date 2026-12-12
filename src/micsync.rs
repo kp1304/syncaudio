@@ -643,7 +643,7 @@ impl MicSync {
 
     fn run(&self, engine: Engine, align: Arc<crate::align::Aligner>) {
         let mut meas: HashMap<String, Meas> = HashMap::new();
-        let mut mic: Option<(String, cpal::Stream, Arc<Mutex<Rec>>)> = None;
+        let mut mic: Option<(String, crate::align::MicStream, Arc<Mutex<Rec>>)> = None;
         let mut next_at = 0.0f64;
         let mut settle_until = 0.0f64;
         let mut trouble: HashMap<String, u64> = HashMap::new();

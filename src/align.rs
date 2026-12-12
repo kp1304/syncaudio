@@ -392,7 +392,20 @@ impl Aligner {
     }
 }
 
+/// A running microphone stream; dropping it stops the microphone.
+#[cfg(target_os = "linux")]
+pub type MicStream = crate::pulse::Stream;
+#[cfg(not(target_os = "linux"))]
+pub type MicStream = cpal::Stream;
+
 /// Microphones on the host.
+#[cfg(target_os = "linux")]
+pub fn microphones() -> Vec<String> {
+    crate::pulse::list().map(|d| d.inputs.into_iter().map(|i| i.label).collect()).unwrap_or_default()
+}
+
+/// Microphones on the host.
+#[cfg(not(target_os = "linux"))]
 pub fn microphones() -> Vec<String> {
     use cpal::traits::{DeviceTrait, HostTrait};
     cpal::default_host().input_devices().map(|d| d.filter_map(|x| x.name().ok()).collect()).unwrap_or_default()
@@ -400,7 +413,31 @@ pub fn microphones() -> Vec<String> {
 
 /// Open microphone `name`; `push` gets every block of mono samples with the
 /// hub time it arrived. Returns the stream (keep it alive) and its rate.
-pub fn open_mic(name: &str, mut push: impl FnMut(&[f32], f64) + Send + 'static) -> Result<(cpal::Stream, u32), String> {
+#[cfg(target_os = "linux")]
+pub fn open_mic(name: &str, mut push: impl FnMut(&[f32], f64) + Send + 'static) -> Result<(MicStream, u32), String> {
+    if crate::pulse::find(name, false).is_none() {
+        let _ = crate::pulse::list(); // refresh: it may have just been plugged in
+    }
+    let dev = crate::pulse::find(name, false).ok_or_else(|| format!("Microphone \"{name}\" not found."))?;
+    let mut mono: Vec<f32> = Vec::new();
+    let take = move |data: &[f32]| {
+        let now = hub_ms();
+        mono.clear();
+        mono.extend(data.chunks_exact(2).map(|f| (f[0] + f[1]) / 2.0));
+        // This block's last sample was captured about now (plus a fixed
+        // microphone latency, which cancels out).
+        push(&mono, now);
+    };
+    let failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (stream, rate, _) =
+        crate::pulse::capture(&dev.id, dev.rate, take, failed).map_err(|e| format!("Can't open the microphone: {e:#}"))?;
+    Ok((stream, rate))
+}
+
+/// Open microphone `name`; `push` gets every block of mono samples with the
+/// hub time it arrived. Returns the stream (keep it alive) and its rate.
+#[cfg(not(target_os = "linux"))]
+pub fn open_mic(name: &str, mut push: impl FnMut(&[f32], f64) + Send + 'static) -> Result<(MicStream, u32), String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
     let dev = host

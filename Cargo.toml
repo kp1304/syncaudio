@@ -6,7 +6,6 @@ edition = "2021"
 description = "Share your PC's audio to several outputs and devices, kept in sync"
 
 [dependencies]
-cpal = "0.16"
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
@@ -20,6 +19,10 @@ opus = "0.3"
 if-addrs = "0.16"
 libpulse-binding = "2.30"
 libpulse-simple-binding = "2.29"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+# Linux uses PulseAudio/PipeWire instead (src/pulse.rs).
+cpal = "0.16"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
