@@ -27,7 +27,16 @@ pub fn open_page(port: u16) {
             .creation_flags(0x0800_0000) // no console window
             .spawn();
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        // xdg-open picks the user's default browser; silence its chatter.
+        let _ = std::process::Command::new("xdg-open")
+            .arg(format!("http://localhost:{port}"))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = port;
 }
 

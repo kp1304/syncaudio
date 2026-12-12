@@ -7,7 +7,8 @@ use std::net::Ipv4Addr;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Iface {
-    /// Windows' name for the connection, e.g. "Wi-Fi 2" (used as the key).
+    /// The system's name for the connection, e.g. "Wi-Fi 2" on Windows or
+    /// "wlo1" on Linux (used as the key).
     pub name: String,
     /// The adapter, e.g. "Intel(R) Wi-Fi 6E AX210".
     pub description: String,
@@ -40,6 +41,8 @@ pub fn host_name() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .ok()
+        // HOSTNAME is a shell variable, usually not passed to programs.
+        .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok().map(|s| s.trim().to_string()))
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "Host".into())
 }
@@ -126,10 +129,63 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 mod imp {
-    // TODO(Linux/macOS): enumerate with getifaddrs. Until then only the
-    // host itself can reach SyncAudio.
+    //! Addresses from getifaddrs (via if-addrs); what kind of connection each
+    //! one is from /sys/class/net/<name>.
+    use super::Iface;
+    use std::net::IpAddr;
+    use std::path::Path;
+
+    pub fn list() -> Vec<Iface> {
+        let Ok(addrs) = if_addrs::get_if_addrs() else { return Vec::new() };
+        addrs
+            .into_iter()
+            .filter_map(|a| {
+                let IpAddr::V4(ip) = a.ip() else { return None };
+                let sys = Path::new("/sys/class/net").join(&a.name);
+                // Only a real adapter (PCI/USB card) has a "device" link.
+                let hardware = sys.join("device").exists();
+                let wireless = sys.join("wireless").exists() || sys.join("phy80211").exists();
+                let description = describe(&a.name, &sys, hardware, wireless);
+                Some(Iface { name: a.name, description, ip, hardware, wireless })
+            })
+            .collect()
+    }
+
+    /// A readable label, e.g. "Wi-Fi (iwlwifi)" or "ZeroTier".
+    fn describe(name: &str, sys: &Path, hardware: bool, wireless: bool) -> String {
+        if hardware {
+            let kind = if wireless { "Wi-Fi" } else { "Ethernet" };
+            return match std::fs::read_link(sys.join("device/driver")).ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned())) {
+                Some(driver) => format!("{kind} ({driver})"),
+                None => kind.to_string(),
+            };
+        }
+        virtual_kind(name).to_string()
+    }
+
+    /// Guess what a virtual connection is from its usual name.
+    pub fn virtual_kind(name: &str) -> &'static str {
+        let starts = |p: &[&str]| p.iter().any(|x| name.starts_with(x));
+        if starts(&["zt"]) {
+            "ZeroTier"
+        } else if starts(&["tailscale"]) {
+            "Tailscale"
+        } else if starts(&["wg", "tun", "tap", "ppp", "vpn", "proton", "nordlynx"]) {
+            "VPN"
+        } else if starts(&["docker", "br-", "veth", "virbr", "lxc", "lxd", "podman", "cni", "flannel"]) {
+            "Containers / virtual machines"
+        } else {
+            "Virtual connection"
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+mod imp {
+    // TODO(macOS): enumerate with getifaddrs. Until then only the host
+    // itself can reach SyncAudio.
     pub fn list() -> Vec<super::Iface> {
         Vec::new()
     }
@@ -160,5 +216,14 @@ mod tests {
         for n in list() {
             assert!(!n.ip.is_loopback() && !n.ip.is_link_local(), "{n:?}");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_virtual_connections() {
+        assert_eq!(imp::virtual_kind("ztnfaeulyi"), "ZeroTier");
+        assert_eq!(imp::virtual_kind("wg0"), "VPN");
+        assert_eq!(imp::virtual_kind("docker0"), "Containers / virtual machines");
+        assert_eq!(imp::virtual_kind("weird0"), "Virtual connection");
     }
 }
