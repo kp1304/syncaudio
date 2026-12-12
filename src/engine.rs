@@ -1,6 +1,7 @@
 //! Audio engine: captures any number of sources (what an output device is
-//! playing, via WASAPI loopback, or an input device like a mic / line-in) and
-//! plays their mix on any number of output devices.
+//! playing, via WASAPI loopback on Windows or a PulseAudio/PipeWire monitor
+//! on Linux, or an input device like a mic / line-in) and plays their mix on
+//! any number of output devices.
 //!
 //! Every (source, output) pair has its own `Sink` lane, so each pair gets its
 //! own resampling and clock-drift correction; the output adds its lanes up.
@@ -10,8 +11,12 @@
 
 use crate::settings::{LaneSettings, OutputSettings, Settings, SourceSettings, DEFAULT_LOOPBACK};
 use crate::sink::{shared, Frame, Shared32, Sink, SinkStats};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
+#[cfg(not(target_os = "linux"))]
+use anyhow::Context;
+#[cfg(not(target_os = "linux"))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+#[cfg(not(target_os = "linux"))]
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -816,9 +821,13 @@ impl Engine {
     }
 }
 
+/// A running device stream (cpal on Windows, PulseAudio on Linux); dropping
+/// it stops the stream.
+type DevStream = Box<dyn std::any::Any>;
+
 struct RunSrc {
     device: String,
-    _stream: Stream,
+    _stream: DevStream,
     failed: Arc<AtomicBool>,
     /// Lanes this source feeds (one per running output).
     routes: Arc<Mutex<Vec<Arc<Sink>>>>,
@@ -838,7 +847,7 @@ type Lanes = Arc<Mutex<Vec<Lane>>>;
 
 struct RunOut {
     /// The device stream (None for the network mix, which runs on a thread).
-    _stream: Option<Stream>,
+    _stream: Option<DevStream>,
     _net: Option<NetThread>,
     failed: Arc<AtomicBool>,
     lanes: Lanes,
@@ -855,6 +864,7 @@ impl Drop for NetThread {
 
 struct Worker {
     sh: Arc<SharedState>,
+    #[cfg(not(target_os = "linux"))]
     host: cpal::Host,
     sources: HashMap<String, RunSrc>,
     outputs: HashMap<String, RunOut>,
@@ -865,6 +875,7 @@ impl Worker {
     fn new(sh: Arc<SharedState>) -> Self {
         Worker {
             sh,
+            #[cfg(not(target_os = "linux"))]
             host: cpal::default_host(),
             sources: HashMap::new(),
             outputs: HashMap::new(),
@@ -1074,16 +1085,36 @@ impl Worker {
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn find_output(&self, name: &str) -> Option<cpal::Device> {
         self.host.output_devices().ok()?.find(|d| d.name().map(|n| n == name).unwrap_or(false))
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn find_input(&self, name: &str) -> Option<cpal::Device> {
         self.host.input_devices().ok()?.find(|d| d.name().map(|n| n == name).unwrap_or(false))
     }
 
-    fn reconcile(&mut self) {
-        // 1. Devices.
+    #[cfg(target_os = "linux")]
+    fn list_devices(&self) -> Devices {
+        match crate::pulse::list() {
+            Ok(d) => {
+                let names = |v: &[crate::pulse::Dev]| {
+                    let mut n: Vec<String> = v.iter().map(|x| x.label.clone()).collect();
+                    n.sort();
+                    n
+                };
+                Devices { outputs: names(&d.outputs), inputs: names(&d.inputs), default_output: d.default_output }
+            }
+            Err(e) => {
+                crate::diag::log("hub", "devices_error", serde_json::json!({ "error": format!("{e:#}") }));
+                Devices::default()
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn list_devices(&self) -> Devices {
         let names = |it: Result<_, _>| -> Vec<String> {
             let mut v: Vec<String> = match it {
                 Ok(it) => Iterator::filter_map(it, |d: cpal::Device| d.name().ok()).collect(),
@@ -1097,6 +1128,12 @@ impl Worker {
             inputs: names(self.host.input_devices()),
             default_output: self.host.default_output_device().and_then(|d| d.name().ok()),
         };
+        dev
+    }
+
+    fn reconcile(&mut self) {
+        // 1. Devices.
+        let dev = self.list_devices();
         *self.sh.devices.lock() = dev.clone();
         let settings = self.sh.settings.lock().clone();
 
@@ -1238,15 +1275,26 @@ impl Worker {
     }
 
     fn start_source(&mut self, key: &str, is_input: bool, device: &str) -> Result<(RunSrc, u32, u16)> {
+        #[cfg(target_os = "linux")]
+        let (pdev, rate, ch) = {
+            // An output's monitor carries what it plays (the WASAPI loopback
+            // equivalent); an input is recorded directly.
+            let d = crate::pulse::find(device, !is_input).ok_or_else(|| anyhow!("device not found"))?;
+            let id = if is_input { d.id.clone() } else { d.monitor.clone().ok_or_else(|| anyhow!("this output can't be captured"))? };
+            let rate = if d.rate == 0 { 48_000 } else { d.rate };
+            (id, rate, 2u16)
+        };
+        #[cfg(not(target_os = "linux"))]
         let dev = if is_input { self.find_input(device) } else { self.find_output(device) }
             .ok_or_else(|| anyhow!("device not found"))?;
         // An input stream on an *output* device = WASAPI loopback.
+        #[cfg(not(target_os = "linux"))]
         let sup = if is_input { dev.default_input_config() } else { dev.default_output_config() }
             .context("reading device format")?;
-        let fmt = sup.sample_format();
-        let cfg: StreamConfig = sup.config();
-        let rate = cfg.sample_rate.0;
-        let ch = cfg.channels;
+        #[cfg(not(target_os = "linux"))]
+        let (fmt, cfg) = (sup.sample_format(), sup.config());
+        #[cfg(not(target_os = "linux"))]
+        let (rate, ch) = (cfg.sample_rate.0, cfg.channels);
         let failed = Arc::new(AtomicBool::new(false));
         let routes: Arc<Mutex<Vec<Arc<Sink>>>> = Arc::new(Mutex::new(Vec::new()));
         let level = shared(0.0);
@@ -1271,23 +1319,36 @@ impl Worker {
                 s.push(&frames, rate);
             }
         };
-        let stream = match fmt {
-            SampleFormat::F32 => input::<f32>(&dev, &cfg, on_data, failed.clone()),
-            SampleFormat::I16 => input::<i16>(&dev, &cfg, on_data, failed.clone()),
-            SampleFormat::I32 => input::<i32>(&dev, &cfg, on_data, failed.clone()),
-            other => Err(anyhow!("unsupported sample format {other:?}")),
-        }?;
-        stream.play().context("starting capture")?;
+        #[cfg(target_os = "linux")]
+        let stream: DevStream = Box::new(crate::pulse::capture(&pdev, rate, on_data, failed.clone())?.0);
+        #[cfg(not(target_os = "linux"))]
+        let stream: DevStream = {
+            let stream = match fmt {
+                SampleFormat::F32 => input::<f32>(&dev, &cfg, on_data, failed.clone()),
+                SampleFormat::I16 => input::<i16>(&dev, &cfg, on_data, failed.clone()),
+                SampleFormat::I32 => input::<i32>(&dev, &cfg, on_data, failed.clone()),
+                other => Err(anyhow!("unsupported sample format {other:?}")),
+            }?;
+            stream.play().context("starting capture")?;
+            Box::new(stream)
+        };
         Ok((RunSrc { device: device.into(), _stream: stream, failed, routes }, rate, ch))
     }
 
     fn start_output(&self, name: &str, o: &OutputSettings) -> Result<(RunOut, u32, u16)> {
+        #[cfg(target_os = "linux")]
+        let (pdev, rate, ch) = {
+            let d = crate::pulse::find(name, true).ok_or_else(|| anyhow!("device not found"))?;
+            (d.id, if d.rate == 0 { 48_000 } else { d.rate }, 2u16)
+        };
+        #[cfg(not(target_os = "linux"))]
         let dev = self.find_output(name).ok_or_else(|| anyhow!("device not found"))?;
+        #[cfg(not(target_os = "linux"))]
         let sup = dev.default_output_config().context("reading device format")?;
-        let fmt = sup.sample_format();
-        let cfg: StreamConfig = sup.config();
-        let rate = cfg.sample_rate.0;
-        let ch = cfg.channels;
+        #[cfg(not(target_os = "linux"))]
+        let (fmt, cfg) = (sup.sample_format(), sup.config());
+        #[cfg(not(target_os = "linux"))]
+        let (rate, ch) = (cfg.sample_rate.0, cfg.channels);
         let lanes: Lanes = Arc::new(Mutex::new(Vec::new()));
         let failed = Arc::new(AtomicBool::new(false));
         let l = lanes.clone();
@@ -1341,13 +1402,19 @@ impl Worker {
         };
         let lat = shared(0.0);
         self.sh.out_latency.lock().insert(name.to_string(), lat.clone());
-        let stream = match fmt {
-            SampleFormat::F32 => output::<f32>(&dev, &cfg, render, failed.clone(), lat),
-            SampleFormat::I16 => output::<i16>(&dev, &cfg, render, failed.clone(), lat),
-            SampleFormat::I32 => output::<i32>(&dev, &cfg, render, failed.clone(), lat),
-            other => Err(anyhow!("unsupported sample format {other:?}")),
-        }?;
-        stream.play().context("starting output")?;
+        #[cfg(target_os = "linux")]
+        let stream: DevStream = Box::new(crate::pulse::play(&pdev, rate, render, failed.clone(), lat)?.0);
+        #[cfg(not(target_os = "linux"))]
+        let stream: DevStream = {
+            let stream = match fmt {
+                SampleFormat::F32 => output::<f32>(&dev, &cfg, render, failed.clone(), lat),
+                SampleFormat::I16 => output::<i16>(&dev, &cfg, render, failed.clone(), lat),
+                SampleFormat::I32 => output::<i32>(&dev, &cfg, render, failed.clone(), lat),
+                other => Err(anyhow!("unsupported sample format {other:?}")),
+            }?;
+            stream.play().context("starting output")?;
+            Box::new(stream)
+        };
         Ok((
             RunOut {
                 _stream: Some(stream),
@@ -1457,6 +1524,7 @@ impl Worker {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn input<T>(
     dev: &cpal::Device,
     cfg: &StreamConfig,
@@ -1483,6 +1551,7 @@ where
     )?)
 }
 
+#[cfg(not(target_os = "linux"))]
 fn output<T>(
     dev: &cpal::Device,
     cfg: &StreamConfig,

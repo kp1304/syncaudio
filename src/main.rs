@@ -12,6 +12,8 @@ mod firewall;
 mod hotspot;
 mod install;
 mod net;
+#[cfg(target_os = "linux")]
+mod pulse;
 mod netif;
 mod serve;
 mod settings;
