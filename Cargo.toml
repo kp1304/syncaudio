@@ -19,6 +19,8 @@ opus = "0.3"
 if-addrs = "0.16"
 libpulse-binding = "2.30"
 libpulse-simple-binding = "2.29"
+# Media controls: MPRIS players on the session bus (src/media.rs).
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 # Linux uses PulseAudio/PipeWire instead (src/pulse.rs).

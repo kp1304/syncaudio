@@ -1,6 +1,7 @@
 //! The host's media controls: what's playing (title, artist, app) and
 //! play/pause, next, previous, for whatever app Windows reports as playing
-//! (Spotify, a browser tab, VLC…). Falls back to pressing the media keys
+//! (Spotify, a browser tab, VLC…); on Linux, every MPRIS player on the
+//! session bus. Windows falls back to pressing the media keys
 //! when no app reports itself.
 
 use serde::{Deserialize, Serialize};
@@ -226,12 +227,156 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub use mpris::{action, now_playing};
+
+/// Linux: players announce themselves on the session bus as
+/// `org.mpris.MediaPlayer2.<name>` (MPRIS), browsers once per tab or window
+/// that plays media. The player's bus name is its id.
+#[cfg(target_os = "linux")]
+mod mpris {
+    use super::*;
+    use std::collections::HashMap;
+    use zbus::blocking::{fdo::DBusProxy, Connection, Proxy};
+    use zbus::zvariant::{OwnedValue, Value};
+
+    const PREFIX: &str = "org.mpris.MediaPlayer2.";
+    const PATH: &str = "/org/mpris/MediaPlayer2";
+    const ROOT: &str = "org.mpris.MediaPlayer2";
+    const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
+
+    /// One connection, opened on first use and again after it fails.
+    static CONN: parking_lot::Mutex<Option<Connection>> = parking_lot::Mutex::new(None);
+    /// Last title/artist per player: some blank them while paused.
+    static LAST: parking_lot::Mutex<Option<HashMap<String, (String, String)>>> = parking_lot::Mutex::new(None);
+
+    fn conn() -> Option<Connection> {
+        let mut c = CONN.lock();
+        if c.is_none() {
+            *c = Connection::session().ok();
+        }
+        c.clone()
+    }
+
+    fn players(c: &Connection) -> zbus::Result<Vec<String>> {
+        let names = DBusProxy::new(c)?.list_names()?;
+        Ok(names.into_iter().map(|n| n.to_string()).filter(|n| n.starts_with(PREFIX)).collect())
+    }
+
+    fn text(v: &Value) -> String {
+        match v {
+            Value::Str(s) => s.to_string(),
+            Value::Value(b) => text(b),
+            _ => String::new(),
+        }
+    }
+
+    /// xesam:artist is a list of names.
+    fn artists(v: &Value) -> String {
+        match v {
+            Value::Array(a) => a.iter().map(text).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "),
+            Value::Value(b) => artists(b),
+            other => text(other),
+        }
+    }
+
+    /// "brave.instance9288" -> "Brave" when the player doesn't say its name.
+    pub(super) fn name_of(bus: &str) -> String {
+        let short = bus.strip_prefix(PREFIX).unwrap_or(bus);
+        let base = short.split('.').next().unwrap_or(short);
+        let name = app_name(base);
+        let mut ch = name.chars();
+        ch.next().map(|f| f.to_uppercase().chain(ch).collect()).unwrap_or_default()
+    }
+
+    pub(super) fn kind(bus: &str) -> &'static str {
+        let low = bus.to_ascii_lowercase();
+        if BROWSERS.iter().chain(&["chromium"]).any(|b| low.contains(b)) {
+            "tab"
+        } else {
+            "app"
+        }
+    }
+
+    fn describe(c: &Connection, bus: &str) -> zbus::Result<MediaApp> {
+        let p = Proxy::new(c, bus.to_string(), PATH, PLAYER)?;
+        let flag = |n: &str| p.get_property::<bool>(n).unwrap_or(false);
+        let meta: HashMap<String, OwnedValue> = p.get_property("Metadata").unwrap_or_default();
+        let identity = Proxy::new(c, bus.to_string(), PATH, ROOT)
+            .and_then(|r| r.get_property::<String>("Identity"))
+            .ok()
+            .filter(|s| !s.is_empty());
+        let mut a = MediaApp {
+            id: bus.to_string(),
+            app: identity.unwrap_or_else(|| name_of(bus)),
+            kind: kind(bus),
+            title: meta.get("xesam:title").map(|v| text(v)).unwrap_or_default(),
+            artist: meta.get("xesam:artist").map(|v| artists(v)).unwrap_or_default(),
+            playing: p.get_property::<String>("PlaybackStatus").is_ok_and(|s| s == "Playing"),
+            can_play_pause: flag("CanPlay") || flag("CanPause"),
+            can_next: flag("CanGoNext"),
+            can_previous: flag("CanGoPrevious"),
+            current: false,
+        };
+        let mut last = LAST.lock();
+        let last = last.get_or_insert_with(Default::default);
+        if a.title.is_empty() {
+            if let Some((t, ar)) = last.get(&a.id) {
+                a.title = t.clone();
+                a.artist = ar.clone();
+            }
+        } else {
+            last.insert(a.id.clone(), (a.title.clone(), a.artist.clone()));
+        }
+        Ok(a)
+    }
+
+    pub fn now_playing() -> NowPlaying {
+        let Some(c) = conn() else { return NowPlaying::default() };
+        let names = match players(&c) {
+            Ok(n) => n,
+            Err(_) => {
+                *CONN.lock() = None;
+                return NowPlaying::default();
+            }
+        };
+        let mut apps: Vec<MediaApp> = names.iter().filter_map(|n| describe(&c, n).ok()).collect();
+        if let Some(last) = LAST.lock().as_mut() {
+            last.retain(|k, _| names.contains(k));
+        }
+        // The one playing counts as current (what the media keys would hit).
+        apps.sort_by_key(|a| !a.playing);
+        if let Some(first) = apps.first_mut() {
+            first.current = true;
+        }
+        NowPlaying { apps }
+    }
+
+    /// Press a button on `app` (its bus name), or on the current player.
+    pub fn action(a: Action, app: Option<&str>) -> anyhow::Result<()> {
+        let c = conn().ok_or_else(|| anyhow::anyhow!("can't reach the session bus"))?;
+        let target = match app.filter(|id| id.starts_with(PREFIX)) {
+            Some(id) => id.to_string(),
+            None => now_playing().apps.into_iter().next().map(|a| a.id).ok_or_else(|| anyhow::anyhow!("no app is playing media"))?,
+        };
+        let method = match a {
+            Action::PlayPause => "PlayPause",
+            Action::Play => "Play",
+            Action::Pause => "Pause",
+            Action::Next => "Next",
+            Action::Previous => "Previous",
+        };
+        Proxy::new(&c, target, PATH, PLAYER)?.call_method(method, &())?;
+        Ok(())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn now_playing() -> NowPlaying {
     NowPlaying::default()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn action(_a: Action, _app: Option<&str>) -> anyhow::Result<()> {
     anyhow::bail!("not supported on this system yet")
 }
@@ -253,9 +398,19 @@ mod tests {
         assert_eq!(kind_of("SomethingElse"), "other");
     }
 
-    #[cfg(windows)]
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mpris_names() {
+        assert_eq!(mpris::name_of("org.mpris.MediaPlayer2.brave.instance9288"), "Brave");
+        assert_eq!(mpris::name_of("org.mpris.MediaPlayer2.vlc"), "VLC");
+        assert_eq!(mpris::name_of("org.mpris.MediaPlayer2.rhythmbox"), "Rhythmbox");
+        assert_eq!(mpris::kind("org.mpris.MediaPlayer2.chromium.instance42"), "tab");
+        assert_eq!(mpris::kind("org.mpris.MediaPlayer2.spotify"), "app");
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn reading_now_playing_does_not_fail() {
-        let _ = now_playing();
+        println!("{:#?}", now_playing());
     }
 }
