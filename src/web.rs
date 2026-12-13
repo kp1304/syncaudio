@@ -78,6 +78,7 @@ pub fn router(engine: Engine, hosting: Arc<Hosting>) -> Router {
         .route("/api/micsync/trim", post(micsync_trim))
         .route("/api/micsync/fix", post(micsync_fix))
         .route("/api/experimental", post(set_experimental))
+        .route("/api/local-sync", post(set_local_sync))
         .layer(middleware::from_fn_with_state(hosting, guard))
         .with_state(app)
 }
@@ -556,6 +557,17 @@ async fn micsync_trim(State(a): State<App>, Json(r): Json<TrimReq>) -> Json<Snap
 async fn micsync_fix(State(a): State<App>, Json(r): Json<NameReq>) -> StatusCode {
     a.hosting.micsync.fix_now(&r.name);
     StatusCode::ACCEPTED
+}
+
+/// Host only (Linux): keep this PC's own speakers in sync too.
+async fn set_local_sync(State(a): State<App>, ConnectInfo(c): ConnectInfo<Conn>, Json(r): Json<OnReq>) -> Result<Json<Snapshot>, StatusCode> {
+    if !a.hosting.is_host(&c) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    a.engine.send(Cmd::SetLocalSync(r.on));
+    // It talks to the sound server, then the sources switch over.
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    Ok(Json(a.engine.snapshot()))
 }
 
 async fn set_experimental(State(a): State<App>, Json(r): Json<OnReq>) -> Json<Snapshot> {

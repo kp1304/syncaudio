@@ -77,6 +77,11 @@ pub fn find(label: &str, output: bool) -> Option<Dev> {
     (if output { &d.outputs } else { &d.inputs }).iter().find(|x| x.label == label).cloned()
 }
 
+/// The label of an output (by its server name) in the last `list`.
+pub fn label_of(id: &str) -> Option<String> {
+    LAST.lock().as_ref()?.outputs.iter().find(|o| o.id == id).map(|o| o.label.clone())
+}
+
 /// Raw entry as the server reports it.
 struct Raw {
     id: String,
@@ -85,34 +90,65 @@ struct Raw {
     rate: u32,
 }
 
-fn query() -> Result<Devices> {
-    let mut ml = Mainloop::new().ok_or_else(|| anyhow!("no PulseAudio/PipeWire mainloop"))?;
-    let mut ctx = Context::new(&ml, APP).ok_or_else(|| anyhow!("no PulseAudio/PipeWire context"))?;
-    ctx.connect(None, CtxFlags::NOAUTOSPAWN, None).map_err(|e| anyhow!("connecting to the sound server: {e}"))?;
-    let deadline = Instant::now() + Duration::from_secs(2);
-    let step = |ml: &mut Mainloop| -> Result<()> {
-        match ml.iterate(false) {
+/// A short-lived control connection to the sound server, for asking
+/// questions and making changes one operation at a time.
+pub struct Conn {
+    ml: Mainloop,
+    pub ctx: Context,
+    deadline: Instant,
+}
+
+impl Conn {
+    pub fn new() -> Result<Conn> {
+        let ml = Mainloop::new().ok_or_else(|| anyhow!("no PulseAudio/PipeWire mainloop"))?;
+        let mut ctx = Context::new(&ml, APP).ok_or_else(|| anyhow!("no PulseAudio/PipeWire context"))?;
+        ctx.connect(None, CtxFlags::NOAUTOSPAWN, None).map_err(|e| anyhow!("connecting to the sound server: {e}"))?;
+        let mut c = Conn { ml, ctx, deadline: Instant::now() + Duration::from_secs(2) };
+        loop {
+            match c.ctx.get_state() {
+                CtxState::Ready => break,
+                CtxState::Failed | CtxState::Terminated => bail!("no sound server (is PipeWire or PulseAudio running?)"),
+                _ => c.step()?,
+            }
+        }
+        Ok(c)
+    }
+
+    fn step(&mut self) -> Result<()> {
+        match self.ml.iterate(false) {
             IterateResult::Success(0) => std::thread::sleep(Duration::from_millis(1)),
             IterateResult::Success(_) => {}
             IterateResult::Quit(_) | IterateResult::Err(_) => bail!("sound server connection failed"),
         }
-        if Instant::now() > deadline {
+        if Instant::now() > self.deadline {
             bail!("sound server did not answer");
         }
         Ok(())
-    };
-    loop {
-        match ctx.get_state() {
-            CtxState::Ready => break,
-            CtxState::Failed | CtxState::Terminated => bail!("no sound server (is PipeWire or PulseAudio running?)"),
-            _ => step(&mut ml)?,
-        }
     }
+
+    /// Run the loop until the operation is done (each gets 2 s).
+    pub fn wait<F: ?Sized>(&mut self, op: &pa::operation::Operation<F>) -> Result<()> {
+        self.deadline = Instant::now() + Duration::from_secs(2);
+        while op.get_state() == OpState::Running {
+            self.step()?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Conn {
+    fn drop(&mut self) {
+        self.ctx.disconnect();
+    }
+}
+
+fn query() -> Result<Devices> {
+    let mut c = Conn::new()?;
 
     let sinks: Rc<RefCell<Vec<Raw>>> = Rc::default();
     let sources: Rc<RefCell<Vec<Raw>>> = Rc::default();
     let default_sink: Rc<RefCell<Option<String>>> = Rc::default();
-    let intro = ctx.introspect();
+    let intro = c.ctx.introspect();
     let s = sinks.clone();
     let op1 = intro.get_sink_info_list(move |r| {
         if let ListResult::Item(i) = r {
@@ -140,10 +176,10 @@ fn query() -> Result<Devices> {
     });
     let d = default_sink.clone();
     let op3 = intro.get_server_info(move |i| *d.borrow_mut() = i.default_sink_name.as_deref().map(str::to_string));
-    while [op1.get_state(), op2.get_state(), op3.get_state()].contains(&OpState::Running) {
-        step(&mut ml)?;
-    }
-    ctx.disconnect();
+    c.wait(&op1)?;
+    c.wait(&op2)?;
+    c.wait(&op3)?;
+    drop(c);
 
     let outputs = labelled(std::mem::take(&mut *sinks.borrow_mut()));
     let inputs = labelled(std::mem::take(&mut *sources.borrow_mut()));
@@ -267,7 +303,10 @@ pub fn play(
                 minreq: block,
                 fragsize: u32::MAX,
             };
-            Simple::new(None, APP, Direction::Playback, Some(&sink), "Playback", &spec(rate), None, Some(&attr))
+            // The stream is named after its output: if the sound server
+            // ever moves it (it does when the default output changes, see
+            // localsync.rs), it can be sent back.
+            Simple::new(None, APP, Direction::Playback, Some(&sink), &sink, &spec(rate), None, Some(&attr))
                 .map_err(|e| anyhow!("opening output: {e}"))
         },
         move |s, stop| {

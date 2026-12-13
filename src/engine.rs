@@ -57,6 +57,8 @@ pub enum Cmd {
     SetExperimental(bool),
     /// Forget an output's measured lag.
     ForgetMeasured(String),
+    /// Linux: keep this PC's own speakers in sync too (localsync.rs).
+    SetLocalSync(bool),
 }
 
 /// Pseudo-output that mixes for all Wi-Fi listeners.
@@ -242,6 +244,16 @@ pub struct Snapshot {
     /// Current auto-adapted Wi-Fi delay (applies while listeners are playing).
     pub net_delay_ms: f32,
     pub net_active: bool,
+    /// Linux only: "sync this PC's speakers" (None elsewhere).
+    pub local_sync: Option<LocalSyncInfo>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LocalSyncInfo {
+    pub on: bool,
+    /// The speaker it plays through (its label, as on its output card).
+    pub speaker: Option<String>,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -304,6 +316,8 @@ struct SharedState {
     reference: Mutex<crate::micsync::Reference>,
     /// Alignment chirps for Wi-Fi listeners: (listener id, hub hear-at ms).
     listener_clicks: tokio::sync::broadcast::Sender<(String, f64)>,
+    /// Why "sync this PC's speakers" couldn't be switched (Linux).
+    local_sync_error: Mutex<Option<String>>,
 }
 
 /// An output that automatic alignment can measure.
@@ -372,7 +386,20 @@ impl Engine {
             mic_trim: Mutex::new(HashMap::new()),
             reference: Mutex::new(crate::micsync::Reference::default()),
             listener_clicks: tokio::sync::broadcast::channel(64).0,
+            local_sync_error: Mutex::new(None),
         });
+        // Linux: set the speakers up again (after a restart), or undo what a
+        // crash left behind.
+        #[cfg(target_os = "linux")]
+        {
+            let mut st = sh.settings.lock();
+            let want = st.local_sync;
+            if want || st.local_sync_speaker.is_some() {
+                let r = local_sync(&mut st, want);
+                *sh.local_sync_error.lock() = r.err();
+                st.save();
+            }
+        }
         let (tx, rx) = channel();
         let s = sh.clone();
         std::thread::Builder::new()
@@ -380,6 +407,20 @@ impl Engine {
             .spawn(move || Worker::new(s).run(rx))
             .expect("spawn audio thread");
         Engine { sh, tx }
+    }
+
+    /// Before quitting: put the PC's speakers back as the default (the
+    /// setting stays on, for next time).
+    pub fn shutdown(&self) {
+        #[cfg(target_os = "linux")]
+        {
+            let st = self.sh.settings.lock();
+            if st.local_sync {
+                if let Err(e) = crate::localsync::disable(st.local_sync_speaker.as_deref()) {
+                    eprintln!("couldn't put the speakers back: {e:#}");
+                }
+            }
+        }
     }
 
     pub fn send(&self, cmd: Cmd) {
@@ -817,7 +858,51 @@ impl Engine {
             extra_boost: settings.extra_boost,
             limiter: settings.limiter,
             high_quality: settings.high_quality,
+            local_sync: cfg!(target_os = "linux").then(|| LocalSyncInfo {
+                on: settings.local_sync,
+                speaker: settings
+                    .local_sync_speaker
+                    .as_deref()
+                    .and_then(|id| speaker_label(id)),
+                error: sh.local_sync_error.lock().clone(),
+            }),
         }
+    }
+}
+
+/// An output's label from its server name (Linux).
+fn speaker_label(id: &str) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::pulse::label_of(id)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        None
+    }
+}
+
+/// Switch "sync this PC's speakers" (localsync.rs) and update the settings:
+/// on, the speaker is saved and switched on as an output, so it keeps
+/// playing; off, the speaker is the default again.
+#[cfg(target_os = "linux")]
+fn local_sync(st: &mut Settings, on: bool) -> Result<(), String> {
+    if on {
+        let id = crate::localsync::enable(st.local_sync_speaker.as_deref()).map_err(|e| format!("{e:#}"))?;
+        st.local_sync = true;
+        st.local_sync_speaker = Some(id.clone());
+        // The device list must know the new output before labels resolve.
+        let _ = crate::pulse::list();
+        if let Some(label) = crate::pulse::label_of(&id) {
+            st.outputs.entry(label).or_default().enabled = true;
+        }
+        Ok(())
+    } else {
+        crate::localsync::disable(st.local_sync_speaker.as_deref()).map_err(|e| format!("{e:#}"))?;
+        st.local_sync = false;
+        st.local_sync_speaker = None;
+        Ok(())
     }
 }
 
@@ -937,6 +1022,15 @@ impl Worker {
                 st.auto_align = true;
             }
             Cmd::SetAutoAlign(on) => st.auto_align = on,
+            Cmd::SetLocalSync(on) => {
+                #[cfg(target_os = "linux")]
+                {
+                    let r = local_sync(&mut st, on);
+                    *self.sh.local_sync_error.lock() = r.err();
+                }
+                #[cfg(not(target_os = "linux"))]
+                let _ = on;
+            }
             Cmd::SetExperimental(on) => {
                 st.experimental = on;
                 if !on {
@@ -1132,6 +1226,16 @@ impl Worker {
     }
 
     fn reconcile(&mut self) {
+        // 0. Linux: SyncAudio's speaker streams never belong on its own
+        //    virtual output (the sound server can move them there).
+        #[cfg(target_os = "linux")]
+        if self.sh.settings.lock().local_sync {
+            if let Ok(n) = crate::localsync::fix_strays() {
+                if n > 0 {
+                    crate::diag::log("hub", "stream_moved_back", serde_json::json!({ "count": n }));
+                }
+            }
+        }
         // 1. Devices.
         let dev = self.list_devices();
         *self.sh.devices.lock() = dev.clone();

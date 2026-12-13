@@ -443,6 +443,11 @@
     <label class="switch" title="Use the measured lags"><input type="checkbox" id="autoSw"><span></span></label>
     <span><b>Follow measured lags</b> <span class="sub">— outputs wait for the slowest measured device that's connected (e.g. Bluetooth headphones), and go back to normal when it disconnects.</span></span>
   </div>
+  <div class="autobar small ctrl" id="localBar" hidden>
+    <label class="switch" title="Sync this PC's own speakers"><input type="checkbox" id="localSw"><span></span></label>
+    <span><b>Sync this PC's speakers too</b> <span class="sub" id="localWhat">— normally this PC's speakers play your apps directly: ahead of the other devices and not affected by SyncAudio's volume or mute. With this on, apps play into a silent <b>SyncAudio</b> output and the speakers become a normal output here, in step with the rest. Your volume keys keep working. Turned back when you switch this off or quit SyncAudio.</span>
+      <span class="err" id="localErr" style="display:block;margin-top:2px" hidden></span></span>
+  </div>
   <div class="autobar small ctrl" id="micBar" hidden>
     <select id="micMode" title="Microphone sync check">
       <option value="off">Off</option><option value="measure">Measure only</option><option value="auto">Auto-correct</option>
@@ -1122,6 +1127,14 @@ function renderOutputs(outputs) {
   if (!busy.has("mic-sync")) $("#micMode").value = state.mic_sync_mode || "off";
   if (micOn && !micTimer) pollMicSync();
   if (!micOn) $("#micLine").textContent = "";
+  // Linux host only (see localsync.rs).
+  const ls = state.local_sync;
+  $("#localBar").hidden = !ls || !(hostInfo && hostInfo.is_host);
+  if (ls) {
+    if (!busy.has("local-sync")) $("#localSw").checked = !!ls.on;
+    $("#localErr").hidden = !ls.error;
+    $("#localErr").textContent = ls.error ? `Couldn't switch: ${ls.error}` : "";
+  }
   const anyMeasured = outputs.some(o => o.measured_ms != null);
   $("#autoBar").hidden = !anyMeasured;
   if (!busy.has("auto-align")) $("#autoSw").checked = !!state.auto_align;
@@ -1685,6 +1698,12 @@ if (SUPPORT_URL) { const a = $("#supportLink"); a.href = SUPPORT_URL; a.hidden =
 $("#autoSw").onchange = async e => {
   hold("auto-align", 2000);
   try { applyState(await api("/api/align/auto", { on: e.target.checked })); } catch {}
+};
+/* ---------- this PC's own speakers in sync (Linux) ---------- */
+$("#localSw").onchange = async e => {
+  hold("local-sync", 3000);
+  try { applyState(await api("/api/local-sync", { on: e.target.checked })); }
+  catch (err) { e.target.checked = !e.target.checked; uiAlert(String(err.message || err), "Not changed"); }
 };
 /* ---------- microphone sync check (experimental) ---------- */
 let micTimer = null, micList = null;

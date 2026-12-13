@@ -149,6 +149,11 @@ pub struct Settings {
     /// gaps over 5 ms) or "auto" (also correct them), and which microphone.
     pub mic_sync_mode: String,
     pub mic_sync_mic: String,
+    /// Linux: keep this PC's own speakers in sync too (a virtual "SyncAudio"
+    /// output becomes the default, see localsync.rs).
+    pub local_sync: bool,
+    /// The speaker it replaced (server name), to put back after a crash.
+    pub local_sync_speaker: Option<String>,
 }
 
 impl Default for Settings {
@@ -169,6 +174,8 @@ impl Default for Settings {
             experimental: false,
             mic_sync_mode: "off".into(),
             mic_sync_mic: String::new(),
+            local_sync: false,
+            local_sync_speaker: None,
         }
     }
 }
