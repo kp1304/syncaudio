@@ -3,7 +3,7 @@
 //! port at all; this device (127.0.0.1) is always served.
 
 use crate::engine::Engine;
-use crate::firewall::{self, Category, FwState};
+use crate::firewall::{self, Category, FwState, Kind};
 use crate::netif::{self, Iface};
 use axum::extract::connect_info::Connected;
 use axum::serve::IncomingStream;
@@ -48,9 +48,12 @@ pub struct NetworkInfo {
     pub listening: bool,
     pub error: Option<String>,
     pub url: String,
-    /// What Windows calls this network (None = unknown).
+    /// What Windows calls this network (None = unknown, or not Windows).
     pub category: Option<Category>,
-    /// Does Windows Firewall let other devices in on it? (None = unknown)
+    /// The firewalld zone it is in (Linux).
+    pub zone: Option<String>,
+    /// Does the firewall let other devices in on it? (None = can't tell)
+    /// Also true once another device has connected on it.
     pub firewall_ok: Option<bool>,
 }
 
@@ -65,10 +68,13 @@ pub struct HostInfo {
     pub networks: Vec<NetworkInfo>,
     /// Couldn't read the firewall (only shown to the host).
     pub firewall_error: Option<String>,
-    /// A firewall fix is running (waiting for the Windows prompt).
+    /// Which firewall the host runs (None = couldn't read it).
+    pub firewall_kind: Option<Kind>,
+    /// A firewall fix is running (waiting for the Windows prompt / password).
     pub firewall_busy: bool,
-    /// How many inbound firewall rules name SyncAudio (to offer removing them).
-    pub firewall_rules: usize,
+    /// How many inbound firewall rules SyncAudio has, to offer removing them
+    /// (None = can't tell: ufw keeps its rules root-only).
+    pub firewall_rules: Option<usize>,
     /// Running from the installed folder (see install.rs).
     pub installed: bool,
 }
@@ -89,6 +95,9 @@ pub struct Hosting {
     changed: Notify,
     fw: Mutex<Option<Result<FwState, String>>>,
     fw_busy: std::sync::atomic::AtomicBool,
+    /// Host addresses another device has connected to: proof the firewall
+    /// lets devices in there, when it can't be read.
+    reached: Mutex<HashSet<Ipv4Addr>>,
     /// Who may control the hub besides the host.
     pub control: crate::control::Control,
     /// Automatic speaker alignment.
@@ -99,6 +108,7 @@ pub struct Hosting {
 
 impl Hosting {
     pub fn new(engine: Engine, port: u16) -> Arc<Hosting> {
+        firewall::set_port(port);
         let align = crate::align::Aligner::new();
         let micsync = crate::micsync::MicSync::start(engine.clone(), align.clone());
         Arc::new(Hosting {
@@ -112,6 +122,7 @@ impl Hosting {
             changed: Notify::new(),
             fw: Mutex::new(None),
             fw_busy: Default::default(),
+            reached: Mutex::new(HashSet::new()),
             control: crate::control::Control::load(),
             align,
             micsync,
@@ -126,6 +137,15 @@ impl Hosting {
     /// Is this connection coming from the host itself?
     pub fn is_host(&self, c: &Conn) -> bool {
         from_host(c.remote.ip(), &self.ifaces.lock())
+    }
+
+    /// Note a request from another device: it got through the firewall.
+    pub fn note_reached(&self, c: &Conn) {
+        if let IpAddr::V4(ip) = c.local.ip() {
+            if !ip.is_loopback() && !self.is_host(c) {
+                self.reached.lock().insert(ip);
+            }
+        }
     }
 
     /// Re-check the networks now (after a switch was flipped).
@@ -146,14 +166,17 @@ impl Hosting {
             let choices = self.engine.network_choices();
             let bound = self.bound.lock();
             let errors = self.errors.lock();
+            let reached = self.reached.lock();
             for i in self.ifaces.lock().iter() {
+                let checked = fw.as_ref().and_then(|f| f.open_on(&i.name, i.ip));
                 networks.push(NetworkInfo {
                     enabled: netif::enabled(i, &choices),
                     listening: bound.contains_key(&i.ip),
                     error: errors.get(&i.ip).cloned(),
                     url: format!("http://{}:{}", i.ip, self.port),
-                    category: fw.as_ref().map(|f| f.category(&i.name)),
-                    firewall_ok: fw.as_ref().map(|f| f.allows(f.category(&i.name), Some(i.ip))),
+                    category: fw.as_ref().and_then(|f| f.category_of(&i.name)),
+                    zone: fw.as_ref().and_then(|f| f.zone(&i.name)),
+                    firewall_ok: checked.or(reached.contains(&i.ip).then_some(true)),
                     iface: i.clone(),
                 });
             }
@@ -164,12 +187,13 @@ impl Hosting {
             is_host,
             networks,
             firewall_error,
+            firewall_kind: if is_host { self.fw.lock().as_ref().and_then(|r| r.as_ref().ok()).map(|f| f.kind) } else { None },
             firewall_busy: self.fw_busy.load(std::sync::atomic::Ordering::Relaxed),
             installed: crate::install::is_installed_copy(),
             firewall_rules: if is_host {
-                self.fw.lock().as_ref().and_then(|r| r.as_ref().ok()).map_or(0, |f| f.rules.len())
+                self.fw.lock().as_ref().and_then(|r| r.as_ref().ok()).and_then(|f| f.our_rules())
             } else {
-                0
+                Some(0)
             },
         }
     }
@@ -187,7 +211,8 @@ impl Hosting {
 
     /// Ask Windows (administrator prompt on the host) to let SyncAudio in on
     /// private networks, plus every switched-on network Windows calls Public
-    /// or Domain (limited to the host's address there).
+    /// or Domain (limited to the host's address there). Linux (password
+    /// prompt): every switched-on network.
     pub async fn fix_firewall(&self) -> Result<(), String> {
         let extra: Vec<(String, Ipv4Addr)> = {
             let fw = self.fw.lock().clone().and_then(|r| r.ok());
@@ -197,7 +222,7 @@ impl Hosting {
                 .iter()
                 .filter(|i| netif::enabled(i, &choices))
                 .filter(|i| {
-                    matches!(
+                    cfg!(not(windows)) || matches!(
                         fw.as_ref().map(|f| f.category(&i.name)),
                         Some(firewall::Category::Public | firewall::Category::Domain)
                     )
@@ -210,13 +235,16 @@ impl Hosting {
 
     /// Remove every firewall rule for SyncAudio (administrator prompt).
     pub async fn remove_firewall(&self) -> Result<(), String> {
-        self.elevated(firewall::remove_all).await
+        let r = self.elevated(firewall::remove_all).await;
+        // Earlier connections no longer prove anything.
+        self.reached.lock().clear();
+        r
     }
 
     async fn elevated(&self, f: impl FnOnce() -> anyhow::Result<()> + Send + 'static) -> Result<(), String> {
         use std::sync::atomic::Ordering;
         if self.fw_busy.swap(true, Ordering::SeqCst) {
-            return Err("already waiting for the Windows prompt".into());
+            return Err("already waiting for approval".into());
         }
         let r = tokio::task::spawn_blocking(f).await;
         self.fw_busy.store(false, Ordering::SeqCst);

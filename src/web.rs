@@ -89,6 +89,7 @@ async fn guard(State(h): State<Arc<Hosting>>, ConnectInfo(c): ConnectInfo<Conn>,
     if !h.allows(&c.local) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    h.note_reached(&c);
     if needs_control(req.method(), req.uri().path()) && !h.control.can_control(h.is_host(&c), device_key(req.headers()).as_deref()) {
         return (StatusCode::FORBIDDEN, "no control: ask the host for control").into_response();
     }

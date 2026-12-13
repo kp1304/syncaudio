@@ -1256,9 +1256,9 @@ function renderNets(h) {
     // green = reachable; yellow = anything else (starting, firewall unknown).
     const [cls, label, tip] = !n.enabled ? ["off", "off", "Click to let devices on this network connect"]
       : n.error ? ["bad", "can't open", n.error]
-      : n.firewall_ok === false ? ["bad", "blocked by firewall", "Windows Firewall blocks other devices here (see below)"]
+      : n.firewall_ok === false ? ["bad", "blocked by firewall", `${fwName(h)} blocks other devices here (see below)`]
       : !n.listening ? ["warn", "starting…", "Opening the connection"]
-      : n.firewall_ok == null ? ["warn", "firewall unknown", "Couldn't check Windows Firewall for this network"]
+      : n.firewall_ok == null ? ["warn", "not confirmed yet", fwUnknownTip(h)]
       : ["ok", "reachable", "Devices on this network can connect"];
     const tagCls = cls === "off" ? "" : cls;
     return `<div class="ncard ${cls}" role="switch" tabindex="0" aria-checked="${n.enabled}" data-name="${esc(n.name)}" data-on="${n.enabled}"
@@ -1284,29 +1284,60 @@ function renderNets(h) {
   });
 }
 const catName = c => c === "domain" ? "a managed (domain)" : c === "public" ? "a Public" : "a Private";
+// Firewall wording per host system (firewall_kind: windows, firewalld, ufw,
+// none, other; null when it couldn't be read).
+const fwName = h => ({ windows: "Windows Firewall", firewalld: "firewalld", ufw: "ufw" })[h.firewall_kind] || "The firewall";
+const fwApprove = h => h.firewall_kind === "windows" ? "Windows will ask you to approve" : "You'll be asked for your password";
+const fwUnknownTip = h => (h.firewall_kind === "ufw" ? "ufw keeps its rules private, so SyncAudio can't check them"
+  : h.firewall_kind === "other" ? "This computer's firewall can't be checked from SyncAudio"
+  : "Couldn't check the firewall") + ". The card turns green as soon as another device connects.";
 let fwOpen = false;
 function fwNote(h) {
-  if (h.firewall_busy) return `<p class="small" style="margin:10px 0 0;color:var(--warn)">Waiting for you to answer the Windows prompt…</p>`;
-  const blocked = h.networks.filter(n => n.enabled && n.firewall_ok === false && n.category);
+  if (h.firewall_busy) return `<p class="small" style="margin:10px 0 0;color:var(--warn)">${h.firewall_kind === "windows" ? "Waiting for you to answer the Windows prompt…" : "Waiting for you to enter your password…"}</p>`;
+  const blocked = h.networks.filter(n => n.enabled && n.firewall_ok === false);
+  const port = h.port;
   let out = "";
   if (blocked.length) {
-    const why = blocked.map(n => n.category === "private" ? esc(n.name)
+    const why = blocked.map(n => n.zone ? `${esc(n.name)} (firewalld zone “${esc(n.zone)}”)`
+      : !n.category || n.category === "private" ? esc(n.name)
       : `${esc(n.name)} (${catName(n.category)} network in Windows: allowed only on this host's address there, ${esc(n.ip)})`).join(", ");
+    const what = h.firewall_kind === "windows" ? "this only lets SyncAudio in, nothing else" : `this only opens SyncAudio's port (TCP ${port}), nothing else`;
     out += `<div class="row" style="margin-top:10px;justify-content:flex-start;gap:10px">
-      <button class="primary fwBtn" data-act="allow" type="button">Allow through Windows Firewall</button>
-      <span class="sub small" style="flex:1 1 300px">Other devices can't get in on ${why} yet. Windows will ask you to approve; this only lets SyncAudio in, nothing else.</span>
+      <button class="primary fwBtn" data-act="allow" type="button">Allow through ${esc(fwName(h))}</button>
+      <span class="sub small" style="flex:1 1 300px">Other devices can't get in on ${why} yet. ${fwApprove(h)}; ${what}.</span>
     </div>`;
+  }
+  // Can't tell (ufw's rules are root-only; other firewalls can't be read).
+  // Say what we know, how to find out (open the link on a phone), and what
+  // to do if it doesn't load. The card turns green by itself once a device
+  // connects.
+  const unsure = h.networks.filter(n => n.enabled && n.listening && !n.error && n.firewall_ok == null);
+  if (unsure.length && (h.firewall_kind === "ufw" || h.firewall_kind === "other")) {
+    const link = `<a href="${unsure[0].url}" target="_blank" rel="noopener">${unsure[0].url}</a>`;
+    out += h.firewall_kind === "ufw"
+      ? `<div class="row" style="margin-top:10px;justify-content:flex-start;gap:10px">
+          <button class="fwBtn" data-act="allow" type="button">Allow through ufw</button>
+          <span class="sub small" style="flex:1 1 300px">This computer's firewall (ufw) is on, and SyncAudio can't see its rules without your password.
+          Open ${link} on your phone: if it loads, you're all set and the card turns green.
+          If it doesn't, click Allow: you'll be asked for your password, and it adds one rule that opens TCP port ${port}, labelled “SyncAudio”.</span>
+        </div>`
+      : `<p class="sub small" style="margin:10px 0 0">This computer runs a firewall SyncAudio can't check or change.
+          Open ${link} on your phone: if it loads, you're all set and the card turns green.
+          If it doesn't, allow <b>incoming TCP port ${port}</b> in your firewall's settings, for this network only.</p>`;
   }
   // Everything else folds into one line: status chips + "Manage".
   const rules = h.firewall_rules;
   const fwChip = h.firewall_error ? `<span class="tag warn">firewall unreadable</span>`
+    : h.firewall_kind === "none" ? `<span class="tag ok">firewall: none found</span>`
+    : h.firewall_kind === "other" ? `<span class="tag">firewall: not managed by SyncAudio</span>`
+    : rules == null ? `<span class="tag">firewall: rules hidden</span>`
     : rules ? `<span class="tag ok">firewall: ${rules} rule${rules === 1 ? "" : "s"}</span>` : `<span class="tag">firewall: no rules</span>`;
   const instChip = h.installed ? `<span class="tag ok">installed</span>` : `<span class="tag warn">not installed</span>`;
   let items = "";
-  if (rules > 0) items += `<div class="fwitem"><button class="fwBtn" data-act="remove" type="button">Remove firewall rules</button>
-      <span class="sub small">Blocks other devices again (Windows asks you to approve).
-      ${h.installed ? `Uninstalling from Windows Settings › Apps removes them too.` : `If you delete this program without installing it, remove its rules here first.`}</span></div>`;
-  if (h.firewall_error) items += `<p class="sub small" style="margin:10px 0 0">Couldn't read Windows Firewall: ${esc(h.firewall_error)}</p>`;
+  if (rules > 0 || (rules == null && h.firewall_kind === "ufw")) items += `<div class="fwitem"><button class="fwBtn" data-act="remove" type="button">Remove firewall rules</button>
+      <span class="sub small">${rules == null ? "Removes SyncAudio's ufw rules, if there are any. " : ""}Blocks other devices again (${fwApprove(h).replace(/^Y/, "y")}).
+      ${h.firewall_kind !== "windows" ? "" : h.installed ? `Uninstalling from Windows Settings › Apps removes them too.` : `If you delete this program without installing it, remove its rules here first.`}</span></div>`;
+  if (h.firewall_error) items += `<p class="sub small" style="margin:10px 0 0">Couldn't read the firewall: ${esc(h.firewall_error)}</p>`;
   out += `<details class="fwbar" ${fwOpen ? "open" : ""}><summary>${fwChip}${instChip}</summary>${items || `<p class="sub small" style="margin:10px 0 0">Nothing to manage.</p>`}</details>`;
   return out;
 }
@@ -1323,7 +1354,7 @@ async function fixFirewall(action) {
     uiAlert(r.ok ? "Installing… SyncAudio restarts from its new folder, and this page reconnects by itself in a few seconds. If Windows asks about the firewall, choose Yes." : "Couldn't start the installer.", "Install SyncAudio");
     return;
   }
-  if (action === "remove" && !(await uiConfirm("Other devices won't be able to connect until you allow it again. Windows will ask you to approve.", { title: "Remove firewall rules?", ok: "Remove", danger: true }))) return;
+  if (action === "remove" && !(await uiConfirm(`Other devices won't be able to connect until you allow it again. ${fwApprove(hostInfo)}.`, { title: "Remove firewall rules?", ok: "Remove", danger: true }))) return;
   busy.set("nets", 1);
   renderNets({ ...hostInfo, firewall_busy: true });
   try {
