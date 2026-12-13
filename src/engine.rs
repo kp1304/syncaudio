@@ -1431,6 +1431,9 @@ impl Worker {
     /// The network mix: a thread paced by the hub clock renders 10 ms blocks
     /// from its lanes and broadcasts them, stamped with when they must be heard.
     fn start_net(&self) -> RunOut {
+        /// Timeline changes smaller than this are ignored (well inside the
+        /// 5 ms that counts as in sync).
+        const TIMELINE_SNAP_MS: f64 = 2.0;
         use crate::net::{encode, encode_opus, NetPacket, OpusEnc, BATCH, BLOCK, NET_RATE};
         let lanes: Lanes = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -1496,7 +1499,16 @@ impl Worker {
                         let v: Vec<f32> = m.values().map(|x| x.get()).filter(|x| *x > 0.0).collect();
                         if v.is_empty() { 20.0 } else { v.iter().sum::<f32>() / v.len() as f32 }
                     };
-                    let hear_at = due + sh.net_delay.get() as f64 + local_lat as f64;
+                    let mut hear_at = due + sh.net_delay.get() as f64 + local_lat as f64;
+                    // Keep the timeline seamless. Device latency readings
+                    // wobble by fractions of a millisecond from block to block
+                    // (PulseAudio's especially); following them left tiny gaps
+                    // and overlaps between messages, which listeners fill with
+                    // silence or overwrite: constant crackle. Only a real change
+                    // moves the timeline (and starts a new batch below).
+                    if next_at.is_finite() && (hear_at - next_at).abs() <= TIMELINE_SNAP_MS {
+                        hear_at = next_at;
+                    }
                     let look = opus.as_ref().map(|o| o.lookahead_ms).unwrap_or(0.0);
                     // Timeline moved (delay changed, clock restarted): close the batch.
                     if !pcm_batch.is_empty() && (hear_at - next_at).abs() > 0.5 {

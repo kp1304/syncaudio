@@ -35,8 +35,11 @@ const CHANNELS: u8 = 2;
 /// Audio handed over per read/write.
 const BLOCK_MS: u32 = 10;
 /// How much audio an output keeps queued: enough to ride out scheduling
-/// hiccups, small enough to keep the delay low.
-const PLAY_BUFFER_MS: u32 = 40;
+/// hiccups, small enough to keep the delay low. PipeWire moves audio in
+/// chunks of its quantum (1024 frames ≈ 21 ms by default, up to 2048); 40 ms
+/// was under two of them and crackled. The delay it adds is measured and
+/// lined up like any output's.
+const PLAY_BUFFER_MS: u32 = 80;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dev {
