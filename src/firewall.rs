@@ -295,12 +295,12 @@ pub fn set_port(port: u16) {
 }
 
 #[allow(dead_code)]
-fn port() -> u16 {
+pub fn port() -> u16 {
     PORT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 #[cfg(target_os = "linux")]
-pub use imp::{allow, check, remove_all};
+pub use imp::{allow, check, elevated_with, find, remove_all};
 
 /// Linux: firewalld (Fedora, openSUSE, RHEL) or ufw (Ubuntu, Mint).
 ///
@@ -322,7 +322,7 @@ mod imp {
 
     /// A system program by absolute path: /usr/sbin is often not in a normal
     /// user's PATH (Debian), and pkexec wants absolute paths anyway.
-    fn find(prog: &str) -> Option<PathBuf> {
+    pub fn find(prog: &str) -> Option<PathBuf> {
         let path = std::env::var_os("PATH").unwrap_or_default();
         std::env::split_paths(&path)
             .chain(["/usr/sbin", "/sbin", "/usr/bin", "/bin"].map(PathBuf::from))
@@ -596,15 +596,24 @@ exit 0"
 
     /// Run a shell script as root through the desktop's password prompt.
     fn elevated(script: &str) -> anyhow::Result<()> {
+        elevated_with(script, &[]).map_err(|e| anyhow::anyhow!("the firewall change failed: {e}"))
+    }
+
+    /// Run a shell script as root after the desktop's password prompt
+    /// (polkit). `args` become $1, $2…: unlike the script they may vary,
+    /// and they show in the process list, so nothing secret goes there.
+    /// On failure: the script's own error output, or why it didn't run.
+    pub fn elevated_with(script: &str, args: &[&str]) -> anyhow::Result<()> {
         let pkexec = find("pkexec").ok_or_else(|| anyhow::anyhow!("pkexec (polkit) isn't installed, so SyncAudio can't ask for your password"))?;
-        let o = Command::new(pkexec).args(["/bin/sh", "-c", script]).output()?;
+        let o = Command::new(pkexec).args(["/bin/sh", "-c", script, "syncaudio"]).args(args).output()?;
         match o.status.code() {
             Some(0) => Ok(()),
             Some(126) => anyhow::bail!("the password prompt was dismissed"),
             Some(127) => anyhow::bail!("not authorised, or no password prompt could be shown (is a desktop session running?)"),
             c => {
                 let err = String::from_utf8_lossy(&o.stderr);
-                anyhow::bail!("the firewall change failed (code {}): {}", c.unwrap_or(-1), err.trim())
+                let err = err.trim();
+                anyhow::bail!("{}", if err.is_empty() { format!("exit code {}", c.unwrap_or(-1)) } else { err.to_string() })
             }
         }
     }

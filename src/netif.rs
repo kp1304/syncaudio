@@ -155,6 +155,9 @@ mod imp {
 
     /// A readable label, e.g. "Wi-Fi (iwlwifi)" or "ZeroTier".
     fn describe(name: &str, sys: &Path, hardware: bool, wireless: bool) -> String {
+        if name == crate::hotspot::IFACE {
+            return "SyncAudio hotspot".into();
+        }
         if hardware {
             let kind = if wireless { "Wi-Fi" } else { "Ethernet" };
             return match std::fs::read_link(sys.join("device/driver")).ok().and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned())) {

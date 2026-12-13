@@ -149,6 +149,13 @@
   button.danger { background: var(--warn); border-color: var(--warn); color: #fff; }
   button.mute[aria-pressed=true] { color: var(--bad); border-color: currentColor; }
 
+  .hschecks { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+  .hschecks li { display: grid; grid-template-columns: 74px 1fr; gap: 8px; align-items: start; }
+  .hschecks .tag { text-align: center; }
+  .hsform { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; margin-top: 10px; }
+  .hsform label { font-size: 13px; color: var(--muted); }
+  .hsform input { width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; box-sizing: border-box; }
+  .hsform input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   select { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; }
   .meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 12px; }
   .meter > div { height: 100%; width: 100%; background: var(--ok); transform-origin: left center;
@@ -1366,15 +1373,21 @@ async function fixFirewall(action) {
 }
 /* ---------- hotspot (host only) ---------- */
 // This PC as a Wi-Fi network of its own: phones join it directly, no router
-// needed. Uses Windows' Mobile hotspot (its name and password are set in
-// Windows Settings).
+// needed. Windows: its Mobile hotspot (name and password set in Windows
+// Settings). Linux: one SyncAudio runs itself (name and password made up by
+// SyncAudio; turning it on or off asks for the computer's password).
 let hotspot = null, hotspotBusy = false, hotspotShowPass = false;
+// Unsaved edits to the hotspot's name/password (Linux), kept across redraws.
+let hsDraft = null;
+// Results of "Check hotspot" (shown until the page reloads), and whether it runs.
+let hsChecks = null, hsChecking = false;
 function renderHotspot() {
   const box = $("#hotspot");
   const h = hotspot;
-  if (!h) { box.innerHTML = `<div class="sub small">Checking Mobile hotspot…</div>`; return; }
+  if (!h) { box.innerHTML = `<div class="sub small">Checking hotspot…</div>`; return; }
+  const ownHotspot = h.managed_by === "syncaudio";
   if (!h.supported) {
-    box.innerHTML = `<b>Hotspot</b><div class="sub small">This PC can't start a Windows Mobile hotspot${h.error ? `: ${esc(h.error)}` : ""}.
+    box.innerHTML = `<b>Hotspot</b><div class="sub small">This PC can't start ${ownHotspot ? "a hotspot" : "a Windows Mobile hotspot"}${h.error ? `: ${esc(h.error)}` : ""}.
       You can still use a phone's hotspot instead: connect this PC to it, then switch that network on above.</div>`;
     return;
   }
@@ -1389,12 +1402,56 @@ function renderHotspot() {
       <div><b>Hotspot</b> ${tag}</div>
       <button type="button" id="hsBtn" class="${on ? "" : "primary"}" ${starting ? "disabled" : ""}>${on ? "Turn off hotspot" : "Turn on hotspot"}</button>
     </div>
-    <div class="sub small" style="margin-top:6px">${on
+    <div class="sub small" style="margin-top:6px">${ownHotspot
+      ? (on ? `Phones join it with the name and password below. It shows above as <b>SyncAudio hotspot</b>: open its link on the phone.`
+            : `Makes this PC a Wi-Fi network of its own, so phones can listen without a router. This PC stays on its own Wi-Fi meanwhile.
+               Turning it on or off asks for this computer's password.`)
+      : on
       ? `Phones join the Wi-Fi <b>${esc(h.ssid)}</b>, password <code id="hsPass" title="Click to show or hide" style="cursor:pointer">${pass}</code>.
          Then switch the hotspot's network on above (it appears as a new card), and open SyncAudio on the phone.`
       : `Makes this PC a Wi-Fi network of its own (<b>${esc(h.ssid)}</b>), so phones can listen without a router.
          The name and password are set in Windows Settings › Mobile hotspot.`}</div>
+    ${ownHotspot ? `<div class="hsform">
+        <label for="hsSsid">Name</label><input id="hsSsid" type="text" maxlength="32" autocomplete="off" spellcheck="false" value="${esc(hsDraft ? hsDraft.ssid : h.ssid)}">
+        <label for="hsPw">Password</label><input id="hsPw" type="text" maxlength="63" autocomplete="off" spellcheck="false" value="${esc(hsDraft ? hsDraft.pass : h.passphrase)}">
+      </div>
+      <div class="row" style="justify-content:flex-end;gap:10px;margin-top:8px">
+        <span id="hsMsg" class="small sub" style="margin-right:auto">${on ? "Applying restarts the hotspot; phones reconnect with the new details." : ""}</span>
+        <button type="button" id="hsCheck" ${hsChecking ? "disabled" : ""}>${hsChecking ? "Checking…" : "Check hotspot"}</button>
+        <button type="button" id="hsApply" disabled>Apply</button>
+      </div>
+      ${hsChecks ? `<ul class="hschecks">${hsChecks.map(c => `<li>
+          <span class="tag ${c.status === "ok" ? "ok" : c.status === "warn" ? "warn" : "bad"}">${c.status === "ok" ? "OK" : c.status === "warn" ? "Check" : "Problem"}</span>
+          <div><b>${esc(c.name)}</b> <span class="sub">${esc(c.detail)}</span></div></li>`).join("")}</ul>` : ""}` : ""}
     ${h.error ? `<p class="err" style="margin:8px 0 0">${esc(h.error)}</p>` : ""}`;
+  if (ownHotspot) {
+    const [fs, fp, apply] = [$("#hsSsid"), $("#hsPw"), $("#hsApply")];
+    const sync = () => {
+      const d = { ssid: fs.value, pass: fp.value };
+      hsDraft = d.ssid === h.ssid && d.pass === h.passphrase ? null : d;
+      apply.disabled = !hsDraft || hotspotBusy;
+      apply.className = hsDraft ? "primary" : "";
+    };
+    fs.oninput = fp.oninput = sync;
+    [fs, fp].forEach(el => el.onkeydown = e => { if (e.key === "Enter" && !apply.disabled) apply.click(); });
+    sync();
+    $("#hsCheck").onclick = async () => {
+      hsChecking = true; renderHotspot();
+      try { const r = await fetch("/api/hotspot/check"); hsChecks = r.ok ? await r.json() : [{ name: "Check", status: "fail", detail: `couldn't run (${r.status})` }]; }
+      catch (e) { hsChecks = [{ name: "Check", status: "fail", detail: String(e.message || e) }]; }
+      finally { hsChecking = false; renderHotspot(); }
+    };
+    apply.onclick = async () => {
+      const body = { ssid: fs.value.trim(), pass: fp.value };
+      hotspotBusy = true; renderHotspot();
+      try {
+        const r = await fetch("/api/hotspot/config", { method: "POST", headers: { "Content-Type": "application/json", "X-SyncAudio-Key": deviceKey }, body: JSON.stringify(body) });
+        if (!r.ok) { uiAlert(await r.text(), "Not changed"); return; }
+        hotspot = await r.json(); hsDraft = null;
+      } catch (e) { uiAlert(String(e.message || e), "Not changed"); }
+      finally { hotspotBusy = false; renderHotspot(); }
+    };
+  }
   $("#hsBtn").onclick = async () => {
     hotspotBusy = true; renderHotspot();
     try { hotspot = await api("/api/hotspot", { on: !on }); }
@@ -1406,7 +1463,11 @@ function renderHotspot() {
 async function pollHotspot() {
   // Reading it costs Windows about a second: only for the host, and not often.
   if (hostInfo && hostInfo.is_host && !hotspotBusy && !quiet) {
-    try { const r = await fetch("/api/hotspot"); if (r.ok) { hotspot = await r.json(); renderHotspot(); } } catch {}
+    try {
+      const r = await fetch("/api/hotspot");
+      // Not while a field is being typed in (redrawing would drop the cursor).
+      if (r.ok) { hotspot = await r.json(); if (!document.activeElement?.closest?.("#hotspot input")) renderHotspot(); }
+    } catch {}
   }
   setTimeout(pollHotspot, hotspot && hotspot.state === "starting" ? 3000 : 15000);
 }

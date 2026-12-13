@@ -35,6 +35,8 @@ pub fn router(engine: Engine, hosting: Arc<Hosting>) -> Router {
         .route("/api/network", post(set_network))
         .route("/api/firewall", post(fix_firewall))
         .route("/api/hotspot", get(hotspot_status).post(hotspot_set))
+        .route("/api/hotspot/config", post(hotspot_config))
+        .route("/api/hotspot/check", get(hotspot_check))
         .route("/api/install", post(start_install))
         .route("/api/diag", get(diag_report))
         .route("/api/diag/clear", post(diag_clear))
@@ -272,7 +274,7 @@ async fn hotspot_status(State(h): State<Arc<Hosting>>, ConnectInfo(c): ConnectIn
     Ok(Json(info))
 }
 
-/// Host only: turn Windows Mobile Hotspot on or off.
+/// Host only: turn the hotspot on or off (see hotspot.rs).
 async fn hotspot_set(State(h): State<Arc<Hosting>>, ConnectInfo(c): ConnectInfo<Conn>, Json(r): Json<HotspotReq>) -> Result<Json<crate::hotspot::HotspotInfo>, StatusCode> {
     if !h.is_host(&c) {
         return Err(StatusCode::FORBIDDEN);
@@ -280,6 +282,38 @@ async fn hotspot_set(State(h): State<Arc<Hosting>>, ConnectInfo(c): ConnectInfo<
     let a = if r.on { crate::hotspot::Action::Start } else { crate::hotspot::Action::Stop };
     let info = tokio::task::spawn_blocking(move || crate::hotspot::run(a)).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     // The hotspot is a new network connection: let the Networks list pick it up.
+    h.refresh();
+    Ok(Json(info))
+}
+
+/// Host only: everything the hotspot depends on (Linux; empty on Windows).
+async fn hotspot_check(State(h): State<Arc<Hosting>>, ConnectInfo(c): ConnectInfo<Conn>) -> Result<Json<Vec<crate::hotspot::Check>>, StatusCode> {
+    if !h.is_host(&c) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(Json(tokio::task::spawn_blocking(crate::hotspot::check).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?))
+}
+
+#[derive(Deserialize)]
+struct HotspotConfigReq {
+    ssid: String,
+    pass: String,
+}
+
+/// Host only: change the hotspot's name and password (Linux; Windows keeps
+/// them in its Settings). A running hotspot restarts with them.
+async fn hotspot_config(
+    State(h): State<Arc<Hosting>>,
+    ConnectInfo(c): ConnectInfo<Conn>,
+    Json(r): Json<HotspotConfigReq>,
+) -> Result<Json<crate::hotspot::HotspotInfo>, (StatusCode, String)> {
+    if !h.is_host(&c) {
+        return Err((StatusCode::FORBIDDEN, "host only".into()));
+    }
+    crate::hotspot::configure(&r.ssid, &r.pass).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let info = tokio::task::spawn_blocking(|| crate::hotspot::run(crate::hotspot::Action::Restart))
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "status failed".into()))?;
     h.refresh();
     Ok(Json(info))
 }
